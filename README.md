@@ -60,20 +60,20 @@ Hold ⌥, talk, let go. That is the one way in: Huddle has no text box.
 
 | Say | What happens |
 | --- | --- |
-| "ask farza how the test went" | Sends to that session; you hear a short spoken answer |
+| "ask api how the test went" | Sends to that session; you hear a short spoken answer |
 | "more" | Reads the rest of the last answer aloud |
-| "what is tempo about, what should I do?" | Huddle reads that session and answers you itself |
-| "ask signals and agentphone to agree on X" | Group room: each answers, reads the others once, you hear one combined answer |
-| "send agentphone's last answer to Branch" | Types it into the ChatGPT chat "Branch", labelled `from claude code (agentphone):` |
-| "send Branch's reply to agentphone" | Sends ChatGPT's latest reply to that session |
+| "what is billing about, what should I do?" | Huddle reads that session and answers you itself |
+| "ask backend and website to agree on X" | Group room: each answers, reads the others once, you hear one combined answer |
+| "send website's last answer to Research" | Types it into the ChatGPT chat "Research", labelled `from claude code (website):` |
+| "send Research's reply to website" | Sends ChatGPT's latest reply to that session |
 | "start a Codex session in my-project and fix X" | Starts a new session in that project folder |
 | "cancel" | Stops before sending |
 
-- Unsure who you mean? Huddle asks out loud ("I see 2 agentphone sessions…") and never guesses.
+- Unsure who you mean? Huddle asks out loud ("I see 2 website sessions…") and never guesses.
 - Talk over Huddle while it is speaking and it stops to listen (with a Gemini key; new, and little tested with speakers).
 - Click the menu bar icon for the list: **Needs you**, **Working**, **Done**, and the rest. Click a row to read what you asked and what it said. When a session needs an answer, open its row, hold ⌥ and say it.
 - Right-click the icon for "Read answers aloud" and "Quit Huddle".
-- For exact text (a link, a long brief), say "paste this to the agentphone session": Huddle opens that session and you paste it there.
+- For exact text (a link, a long brief), say "paste this to the website session": Huddle opens that session and you paste it there.
 
 More detail on each part: `menubar/README.md`.
 
@@ -81,8 +81,8 @@ More detail on each part: `menubar/README.md`.
 
 Once the pipe is installed, in any Claude Code session:
 
-- "ask farza how MIM reaches Muse": that session answers, and the reply comes back here.
-- "ask signals and agentphone to agree on X": a group room, one combined answer.
+- "ask api how login works": that session answers, and the reply comes back here.
+- "ask backend and website to agree on X": a group room, one combined answer.
 - "ask ChatGPT to find Reddit threads about X": Huddle opens a new ChatGPT chat in a background browser tab, waits until ChatGPT has finished, and brings back the whole answer with the chat link. This one needs the menu bar app running.
 
 ## Browser chats
@@ -124,7 +124,6 @@ The first launch asks for these one at a time. If something "does nothing", chec
 - `menubar/listen/HuddleListen.app` (speech) and `menubar/keys/HuddleKeys.app` (hold ⌥) are build outputs, not in git. macOS ties Microphone, Speech and Input Monitoring permission to the exact build, so **every rebuild loses those permissions**. Rebuild a helper only when its `main.swift` changed, then grant them again. In a second checkout, copy the built apps over instead of rebuilding.
 - Only one Huddle should run at a time (each starts its own key watcher).
 - Tests are plain Node files next to the code (`pipe/*-test.js`, `menubar/*-test.js`); the command for each is at the top of the file. Most use a made-up mic, speaker and `claude`. A few take the keyboard or call real services, and say so.
-- `TODO.md` has what is built, what is untested, and what is next.
 
 ## License
 
