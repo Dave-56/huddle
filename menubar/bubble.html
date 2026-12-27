@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Huddle</title>
+<link rel="stylesheet" href="base.css">
+<style>
+/* The wave: all Huddle shows while you talk or it talks. Small, never takes the keyboard, never turns into a card or a box.
+   Tokens and the card are in base.css. */
+body{font-size:13px}
+.b{display:flex;flex-direction:column;gap:5px;padding:11px 16px 12px;text-align:center;animation:in .2s cubic-bezier(.2,.9,.3,1.2)}
+@keyframes in{from{opacity:0;transform:translateY(-6px) scale(.98)}}
+.wave{--accent:var(--orange);color:var(--accent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
+.wave i{height:3px;opacity:.95;transition:height .09s ease-out}
+.status{font-weight:700;line-height:1.35;overflow-wrap:anywhere;text-wrap:balance}
+.status span{font-weight:400;color:var(--gray)}
+.status.err{color:var(--red)} .status.ok{color:var(--green)}
+.status:empty,.text:empty,.hint:empty{display:none}
+/* your words while you talk, or the plan Huddle reads back: the newest lines stay in view */
+.text{line-height:1.4;color:#3c3a36;max-height:92px;overflow:hidden;overflow-wrap:anywhere}
+.text.over{-webkit-mask-image:linear-gradient(180deg,transparent,#000 30%)}
+.text.full{max-height:270px}
+.hint{font-size:12px;line-height:1.4;color:var(--gray);text-wrap:balance}
+.bar{height:3px;border-radius:3px;background:var(--stone);overflow:hidden;margin-top:3px}
+.bar i{display:block;height:100%;width:0;border-radius:3px;background:var(--orange)}
+</style>
+</head>
+<body>
+<div class="b card" id="b">
+  <div id="wave" class="wave"></div>
+  <div id="status" class="status"></div>
+  <div id="text" class="text"></div>
+  <div id="hint" class="hint"></div>
+  <div id="barWrap" class="bar" hidden><i id="bar"></i></div>
+</div>
+<script src="bubble.js"></script>
+</body>
+</html>

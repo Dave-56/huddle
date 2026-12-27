@@ -1,0 +1,31 @@
+# Huddle TODO
+
+- [x] ElevenLabs voice for spoken answers (Keychain key `elevenlabs`, falls back to macOS `say`) — PR #2, tested
+- [x] Voice box grows with speech, newest words stay visible; session names as speech hints — PR #5
+- [x] New Huddle sessions name themselves — PR #6
+- [x] "Cancelled" says why; only a stand-alone "cancel" cancels — PR #7
+- [x] Reply buttons removed: hold ⌥ replies (opened thread = reply target) — PR #8
+- [x] Answer cards stay until closed; menu-bar dot instead of a count — PR #9
+- [ ] Huddle as an agent: "go do X" picks or starts a session, does the work, reports back. Safe actions (read, rename, ask, start) run on their own; delete / spend / push / message outside the Mac ask first. First job to give it: "rename my badly named sessions".
+- [x] Group room: pick 2+ chips in the dropdown, or say "ask signals and agentphone to agree on X". Each answers alone, reads the others once, Huddle reads back one combined answer. Unknown or doubled names → "I don't see… did you mean A or B?" (never guesses). One Activity row + card per room; "Who said what" folded inside. Also `huddle_ask_team` for sessions. Tested (`pipe/team-test.js`, dropdown snapshots)
+- [x] ChatGPT bridge: pick a session + a ChatGPT chat open in Comet/Chrome (Elsewhere), or say "send agentphone's last answer to Branch". Session → chat types it in labelled "from claude code"; chat → session sends ChatGPT's latest reply. Needs Comet: View → Developer → Allow JavaScript from Apple Events
+- [ ] Huddle with a job (built, needs live test): say "Branch, send your answer to agentphone, agree on the landing page, then agentphone updates it". ChatGPT chat joins as a member; the wave shows who is talking (blue/purple), Huddle speaks who said what + agree/split and WAITS for yes / no / go with ...; then the doer does it and the link is copied.
+- [ ] Live test of the ChatGPT bridge (send into Branch, read Branch back) once that switch is on
+- [x] Claude Code asks ChatGPT: `huddle_chatgpt` + `huddle_wait`; new chat in a background Comet tab, waits for the full answer, follow-ups in the same chat, wave shows progress. Tested (`pipe/chatgpt-test.js` + live Reddit asks)
+- [x] Claude.ai chats in Huddle: listed with Claude's mark; Claude → ChatGPT (picked or new) and back, one hop per command; read via claude.ai's API (background tabs don't draw). Live-tested in a scratch chat
+- [x] Start work from Huddle: "start a Codex session in bible trivia and fix X" starts Codex or Claude Code in that project folder (`pipe/projects.js`); unknown folder → asks. Tested: `pipe/start-answer-test.js` + one live Codex start + the real understanding step
+- [x] Answer from Huddle: a background session stopped on a question is answered from the decision panel (typed in the panel's box, or by voice) and the same session carries on (`pipe/answer.js`). Tested: `pipe/start-answer-test.js`, `menubar/decide-test.js`, one live throwaway background session
+- [ ] By hand: say "start a Codex session in <project> and …" in the real app; answer a real blocked background session from the panel, once typed (a real click on the box, real keys) and once by voice
+- [ ] Answer a permission prompt / a Codex question asked in its own window from Huddle (today: Open only)
+- [ ] Same for sessions: `huddle_start_session(brief, folder)`, a session starts a new Claude Code session with a brief (same id + wait shape)
+- [ ] Voice: "tell ChatGPT to research X" from the menu bar (brain target "new ChatGPT chat", same runner)
+- [ ] Live voice test of the group room (say two names; answer "first" / "new" / "skip" to Huddle's question)
+- [ ] Real-voice test: listening through pauses
+- [-] Show Huddle sessions in `claude --resume`: won't do for now. Claude Code hides `claude -p` sessions by design; Huddle's Open session resumes them by id. Would need `claude --bg --name`.
+- [-] Menu-bar face blink: skipped (pills already show activity)
+- [x] Grok: Grok CLI sessions listed, ask others, and are woken to answer (`pipe/grok.js`, `sh pipe/install-grok.sh`); grok.com chats under Elsewhere (send + read back). Tested: `pipe/grok-test.js` (fake grok) + live on grok.com
+- [x] Codex: Codex sessions (desktop app + CLI) listed with their own mark, woken to answer, in rooms and the first request (`pipe/codex.js`, `sh pipe/install-codex.sh`). Tested: `pipe/codex-test.js` (fake codex) + live wake of a throwaway session (`CODEX_LIVE=agent`)
+- [ ] Codex by hand: ask from inside a real Codex session (approve the tool call); a session open in the Codex app while Huddle wakes it
+- [ ] Grok live test with a signed-in `grok` (`GROK_LIVE=agent node pipe/grok-test.js`): real session files and a real resume
+- [ ] Grok in the dropdown: its own mark and "Grok" label for sessions (`team` rows carry `source`) and for grok.com chats (`site: 'grok'`)
+- [ ] First-run onboarding (built, needs live test): six screens, real sessions / chats / permission states, one real first request. Live: the real macOS prompts, a real first request, the window on a real display. Still to decide: where research answers go (`HUDDLE_RESEARCH_URL`; nothing is sent until one is set)

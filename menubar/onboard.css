@@ -1,0 +1,109 @@
+/* First-run onboarding: one 400 px card on its own window. Tokens, card, tile, brand and fonts come from base.css.
+   Selected chips and options are warm gray with a leading tick; black is only the one primary button per screen. */
+html,body{height:100%}
+.ob{height:100%;display:flex;flex-direction:column;gap:18px;padding:22px 24px 20px;overflow:hidden}
+.oh{display:flex;align-items:center;gap:10px;flex-shrink:0;-webkit-app-region:drag}
+.oh .brand{font-size:21px;letter-spacing:-.04em;gap:8px}
+.steps{margin-left:auto;display:flex;align-items:center;gap:5px}
+.steps i{display:block;width:6px;height:6px;border-radius:3px;background:#d3d0c7}
+.steps i.on{width:18px;background:var(--ink)}
+.x{-webkit-app-region:no-drag;display:grid;place-items:center;width:22px;height:22px;margin-right:-8px;padding:0 0 2px;border:0;border-radius:50%;background:none;color:#a8a295;font-size:17px;line-height:1}
+.x:hover{background:var(--stone);color:var(--ink)}
+
+.ot{display:flex;flex-direction:column;gap:8px;flex-shrink:0}
+h1{margin:0;font-size:30px;line-height:1.08;letter-spacing:-.05em}
+h1.small{font-size:25px}
+.lead{margin:0;font-size:15px;line-height:1.4;color:var(--gray);text-wrap:pretty}
+.lead:empty{display:none}
+
+.obody{flex:1;min-height:0;display:flex;flex-direction:column;gap:4px;border-top:1px solid var(--line);padding-top:10px;overflow-y:auto}
+.obody>*{flex-shrink:0}
+.of{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-shrink:0;min-height:46px}
+.cta{display:inline-flex;align-items:center;justify-content:center;height:46px;padding:0 26px;border:0;border-radius:23px;background:var(--ink);color:#fff;font-size:15px;font-weight:700;white-space:nowrap}
+.cta:hover{background:#383734}
+.cta:disabled{opacity:.45;cursor:default}
+.link{height:46px;padding:0 6px;border:0;background:none;font-size:14px;color:var(--gray);white-space:nowrap}
+.link:hover{color:var(--ink)}
+.quiet{font-size:14px;color:var(--gray)}
+
+/* a row: mark on a tile, "Tool · name", one gray line, something on the right */
+.row{display:flex;align-items:center;gap:11px;padding:8px 0}
+.row .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.row .t1{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .t1 span{color:#504a42}
+.row .t2{font-size:14px;color:var(--gray);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .t2.wrap{white-space:normal;line-height:1.3}
+.row .t3{font-size:13px;line-height:1.3;color:var(--faint)}
+.row .t3.bad{color:var(--red)}
+.when{flex-shrink:0;font-size:13px;color:var(--gray)}
+.more{font-size:14px;color:var(--gray);padding:8px 0 0 49px}
+.tick{display:grid;place-items:center;flex-shrink:0;width:28px;height:28px;border-radius:50%;background:var(--green-bg);color:var(--green)}
+.bang{display:grid;place-items:center;flex-shrink:0;width:28px;height:28px;border-radius:50%;background:var(--red-bg);color:var(--red);font-weight:700;font-size:15px}
+.dots{flex-shrink:0;font-size:18px;letter-spacing:2px;color:var(--faint);animation:blink .9s infinite alternate}
+.allow{flex-shrink:0;height:44px;padding:0 16px;border-radius:22px;border:1px solid #cfccc2;background:#fff;font-size:14px;font-weight:700;white-space:nowrap}
+.allow:hover{background:var(--hover)}
+.allow:disabled{opacity:.5;cursor:default}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;padding:34px 18px 10px}
+.empty b{font-size:17px;letter-spacing:-.03em;margin-top:12px}
+.empty span:last-child{font-size:14px;line-height:1.4;color:var(--gray);text-wrap:balance}
+
+.lock{margin-top:auto;display:flex;align-items:flex-start;gap:8px;padding-top:8px;font-size:13px;line-height:1.35;color:var(--gray)}
+.lock svg{margin-top:2px}
+.q{font-size:12.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--gray);padding:6px 0 4px}
+.gap{height:6px}
+.gap.wide{height:14px}
+
+/* chips (many) and options (one): white, or warm gray + tick when picked */
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{height:40px;padding:0 13px;border-radius:20px;border:1px solid #cfccc2;background:#fff;font-size:13.5px;font-weight:700;white-space:nowrap}
+.opts{display:flex;flex-direction:column;gap:6px;padding-top:2px}
+.opt{min-height:42px;padding:6px 14px;border-radius:13px;border:1px solid #cfccc2;background:#fff;font-size:14px;font-weight:700;text-align:left;line-height:1.25}
+.chip[aria-pressed=true],.opt[aria-pressed=true]{background:#e7e2d8;border-color:#a8a295}
+.chip[aria-pressed=true]::before,.opt[aria-pressed=true]::before{content:'✓ '}
+textarea{display:block;width:100%;resize:none;padding:10px 14px;border-radius:13px;border:1px solid #cfccc2;background:#fff;font-size:14px;line-height:1.4;outline:none;-webkit-user-select:text;user-select:text;cursor:text}
+textarea:focus{border-color:#a8a295}
+textarea:disabled{background:var(--paper);color:var(--gray)}
+/* screen 2: one pick on a two-column grid. Quiet until picked; the tick has its own space, so picking moves nothing. */
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.pick{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:40px;padding:5px 12px;border-radius:12px;border:1px solid #dcd9d0;background:#fff;font-size:13.5px;line-height:1.2;text-align:left;color:#3b3833}
+.pick i{flex-shrink:0;width:14px;font-style:normal;font-size:12px;visibility:hidden}
+.pick:hover,.chips.quiet .chip:hover,.change:hover{background:var(--hover)}
+.pick[aria-pressed=true]{background:#e7e2d8;border-color:#a8a295;font-weight:700;color:var(--ink)}
+.pick[aria-pressed=true] i{visibility:visible}
+.tools{display:flex;align-items:center;gap:10px;padding:4px 0}
+.tools span{flex:1;min-width:0;font-size:14px;line-height:1.35;color:#3b3833}
+.change{flex-shrink:0;height:30px;padding:0 6px;border:0;border-radius:8px;background:none;font-size:13.5px;color:var(--gray);text-decoration:underline;text-underline-offset:3px}
+.chips.quiet .chip{height:34px;padding:0 12px;font-size:13.5px;font-weight:400;border-color:#dcd9d0;color:#3b3833}
+.chips.quiet .chip[aria-pressed=true]{font-weight:700;color:var(--ink);border-color:#a8a295}
+.chips.quiet .chip[aria-pressed=true]::before{content:''}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+/* screen 4: what Huddle needs, and what happened when you pressed Connect */
+.sect{border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
+.obody>.sect:first-child{border-top:0;margin-top:0;padding-top:0}
+.need{display:flex;align-items:center;gap:10px;padding:5px 0}
+.need div{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.need b{font-size:14px}
+.need span{font-size:13.5px;line-height:1.35;color:var(--gray)}
+.need .tick{width:24px;height:24px}
+.note{margin-top:6px;padding:10px 13px;border-radius:13px;background:var(--stone);font-size:13.5px;line-height:1.4;-webkit-user-select:text;user-select:text}
+.note.ok{background:#eef3ea}
+.note.bad{background:var(--red-bg)}
+.note b{display:block;margin-bottom:2px}
+.note ol{margin:4px 0 0;padding-left:18px}
+.note code{font:11.5px/1.4 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+.note i{font-style:normal;font-weight:700}
+.sect.tight .need{padding:2px 0}
+.sect.tight .q{padding-top:2px}
+.note button{margin-top:8px;height:32px;padding:0 13px;border-radius:16px;border:1px solid #cfccc2;background:#fff;font-size:13px;font-weight:700}
+.plain{font-size:14px;line-height:1.4;color:var(--gray);padding:6px 0 4px}
+
+/* screen 6: the request, who takes part, and what came back */
+#ask{font-size:17px;line-height:1.3;letter-spacing:-.03em;border-radius:14px;padding:11px 14px}
+.hint{font-size:13px;line-height:1.35;color:var(--gray);padding:2px 0 4px}
+.box{margin-top:6px;padding:12px 14px;border-radius:14px;background:#eef3ea;display:flex;flex-direction:column;gap:4px;flex-shrink:1;min-height:80px}
+.box b{flex-shrink:0}
+.box b{font-size:12.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#2f6b3a}
+.box div{font-size:15px;line-height:1.35;overflow-wrap:anywhere;overflow-y:auto;min-height:0;-webkit-user-select:text;user-select:text}
+.box.bad{background:var(--red-bg)}
+.box.bad b{color:var(--red)}

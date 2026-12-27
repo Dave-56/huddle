@@ -1,0 +1,18 @@
+{
+  "name": "huddle",
+  "version": "0.1.0",
+  "description": "Group chats where your Claude buddies talk to each other",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check main.js && node --check conductor.js && node --check board.js && node --check renderer.js"
+  },
+  "devDependencies": {
+    "electron": "33.2.1"
+  },
+  "dependencies": {
+    "vercel": "68.0.0"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,56 @@
+/* One visual system for every Huddle window (dropdown, voice bubble, pills): the landing page's paper card.
+   Fonts are bundled (fonts/, licence beside them). Nothing is fetched from the network. */
+@font-face{font-family:DM;src:url(fonts/DMSans_400Regular.woff) format('woff');font-weight:400}
+@font-face{font-family:DM;src:url(fonts/DMSans_700Bold.woff) format('woff');font-weight:700}
+:root{
+  --ink:#191918; --paper:#fcfbf8; --stone:#f1efea; --gray:#66645f; --line:#e3e1dc; --orange:#e77340;
+  --faint:#8a877f; --chip:#ebe7df; --chip-hover:#e4ddcf; --hover:#f4f1ea;
+  --orange-text:#b9501c; --orange-bg:#fbe9df;
+  --green:#356b47; --green-bg:#e4efdb; --red:#a84424; --red-bg:#f7e2d9;
+  /* the window is see-through; the card sits inside this margin so its shadow has room */
+  --pad-top:8px; --pad-side:14px; --pad-bottom:24px;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;background:transparent;overflow:hidden}
+body{font:14px/1.4 DM,-apple-system,BlinkMacSystemFont,Helvetica,Arial,sans-serif;letter-spacing:-.018em;color:var(--ink);-webkit-font-smoothing:antialiased;-webkit-user-select:none;user-select:none;cursor:default;padding:var(--pad-top) var(--pad-side) var(--pad-bottom)}
+button,input,textarea{font:inherit;color:inherit;letter-spacing:inherit}
+button{cursor:pointer}
+svg{flex-shrink:0}
+::-webkit-scrollbar{display:none} /* no scroll bars anywhere; everything still scrolls */
+
+.card{background:linear-gradient(145deg,#fffdf9,#fcfbf8);border:1px solid #fff;border-radius:22px;box-shadow:0 16px 28px -12px rgba(79,40,12,.3),0 3px 10px rgba(79,40,12,.1),0 0 0 1px rgba(140,84,24,.13)}
+
+/* the Huddle mark + wordmark */
+.brand{display:flex;align-items:center;gap:6px;font-weight:700;font-size:18px;line-height:1;letter-spacing:-.055em;white-space:nowrap}
+/* a key: outlined, heavier bottom edge */
+.key{display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border:1px solid #dfdcd1;border-bottom-width:2px;border-radius:7px;font-size:12.5px;line-height:1.4;color:#737066;white-space:nowrap}
+
+/* orange waveform: 3px rounded bars, centred */
+.wave{display:flex;align-items:center;justify-content:center;gap:3px;height:30px;color:var(--orange)}
+.wave i{display:block;width:3px;border-radius:6px;background:currentColor}
+
+/* a source's mark on a rounded white tile */
+.tile{--s:38px;display:flex;align-items:center;justify-content:center;flex-shrink:0;width:var(--s);height:var(--s);border-radius:calc(var(--s) * .32);background:#fff;border:1px solid rgba(68,51,3,.08);box-shadow:0 1px 2px rgba(48,34,8,.055);font-weight:700;font-size:calc(var(--s) * .45);line-height:1;letter-spacing:-.04em}
+.tile svg{width:60%;height:60%}
+.tile.bare{background:none;border:0;box-shadow:none}
+.tile.bare svg{width:100%;height:100%}
+
+/* state on the right of a row: tick = done, dots = working, ? = needs you, ! = failed, dot = open and idle */
+.state{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:25px;height:25px;border-radius:50%;font-size:13px;line-height:1;color:#777364}
+.state.done{background:var(--green-bg);color:var(--green)}
+.state.you{background:var(--orange);color:#fff;font-weight:700;font-size:14px}
+.state.fail{background:var(--red-bg);color:var(--red);font-weight:700;font-size:14px}
+.state.work{letter-spacing:1.5px;animation:blink .9s infinite alternate}
+.state.idle i{width:7px;height:7px;border-radius:50%;background:#bfb8a7}
+@keyframes blink{to{opacity:.25}}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 13px;border-radius:15px;border:0;background:var(--ink);color:#fff;font-size:13px;white-space:nowrap}
+.btn:hover{background:#383734}
+.btn.ghost{background:none;border:1px solid #d9d7d0;color:var(--ink)}
+.btn.ghost:hover{background:#f0ede7}
+.btn:disabled{opacity:.4}
+/* a numbered choice */
+.num{display:inline-grid;place-items:center;flex-shrink:0;width:19px;height:19px;border-radius:5px;background:#fff;font-size:12px;font-weight:700;font-style:normal;font-variant-numeric:tabular-nums}
+
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

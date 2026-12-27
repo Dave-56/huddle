@@ -1,0 +1,180 @@
+# Huddle pipe v0
+
+Lets any Claude Code, Codex or Grok session on this Mac message any other by name, even if that session is asleep. Everything stays on this Mac.
+
+## Install (once)
+
+```sh
+cd pipe && npm install
+claude mcp add --scope user huddle -- node "$PWD/server.js"
+```
+
+Then in any session: *"ask farza how MIM reaches Muse"*.
+
+### Grok (the `grok` CLI / Grok Build)
+
+```sh
+sh pipe/install-grok.sh              # every folder: runs `grok mcp add huddle …` (writes ~/.grok/config.toml)
+sh pipe/install-grok.sh ~/my-project # or only one project: writes ~/my-project/.grok/config.toml
+```
+
+Grok also reads Claude Code's own list (`~/.claude.json`), so if you already ran the `claude mcp add` line above, Grok has Huddle without this step (check: `grok mcp list` or `grok inspect`). The script is for Grok-only setups, and it tells the pipe the caller is Grok.
+
+- **Grok asks others:** in a Grok session, "ask farza …" uses the same `huddle_ask` / `huddle_wait`.
+- **Listed:** Grok sessions (`~/.grok/sessions`) sit in the same list, shown as `name (Grok)`; source `grok`.
+- **Others ask Grok:** the deliverer wakes it with `grok -p <message> --resume <id> --output-format json` in its folder (`pipe/grok.js`). Signed out → fails at once with "run `grok login`".
+- Not yet: Huddle can't tell whether a Grok session is open in a terminal, so it resumes it either way; no live steps while Grok works; Grok sessions aren't renamed from Huddle.
+
+Test: `node grok-test.js` (fake `grok`, throwaway HOME). With a signed-in Grok: `GROK_LIVE=agent node grok-test.js`.
+
+### Codex (the Codex desktop app / the `codex` CLI)
+
+```sh
+sh pipe/install-codex.sh   # runs `codex mcp add huddle --env HUDDLE_CLIENT=codex -- <node> <pipe>/server.js`
+```
+
+It writes `[mcp_servers.huddle]` in `~/.codex/config.toml` (the app and the CLI share that file) and first saves the file as `config.toml.before-huddle`. Undo: `codex mcp remove huddle`. Start a new Codex session afterwards.
+
+- **Listed:** sessions from `~/.codex/sessions/<yyyy>/<mm>/<dd>/rollout-…-<id>.jsonl` (older ones are `.jsonl.zst`), named from `~/.codex/session_index.jsonl`, shown as `name (Codex)`; source `codex`. Subagent and review sessions are left out. `auth.json` is never read.
+- **Others ask Codex:** the deliverer wakes it with `codex exec resume <id> - --json --skip-git-repo-check` in its folder, the message on stdin (`pipe/codex.js`). Each command it runs shows as a step. Signed out → fails at once with "run `codex login`".
+- **Codex asks others:** in a Codex session, "ask farza …" uses the same `huddle_ask` / `huddle_wait`. Codex asks you to approve each Huddle tool call.
+- **Which `codex`:** the one inside the desktop app (`/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`) when it is there, else `codex` on the PATH. `HUDDLE_CODEX_BIN` overrides.
+- Not yet:
+  - A Codex session that Huddle woke can't ask a third session: `codex exec` turns down every tool call that needs approval. Codex has a setting for it (`default_tools_approval_mode = "approve"` under `[mcp_servers.huddle]`); the installer does not set it, because it turns Codex's prompt off for Huddle's tools.
+  - Huddle can't tell whether a Codex session is open in the app or a terminal, so it resumes it either way.
+  - Compressed sessions need the `zstd` command (or Node 22.15+); without it they are left out of the list.
+  - Codex sessions aren't renamed from Huddle.
+
+Test: `node codex-test.js` (fake `codex`, throwaway HOME). With a signed-in Codex: `CODEX_LIVE=agent node codex-test.js`.
+
+## Start work from Huddle
+
+Say "start a Codex session in bible trivia and fix the round timer" (menu bar, hold ⌥).
+
+- **Tool:** "Codex" starts Codex, "Claude" or "Claude Code" starts Claude Code; neither said = Claude Code.
+- **Folder:** matched by meaning against your project folders (`projects.js`): the folders your sessions already worked in, plus git folders in `~/dev`, `~/code`, `~/projects`, `~/src`, `~/repos`, `~/work`, `~/Sites` (`HUDDLE_PROJECT_ROOTS=a:b` replaces these). A folder you named that isn't there, or that fits two: Huddle asks which, and never guesses. No folder said = your home folder.
+- **Codex:** `codex exec - --json -c sandbox_mode="workspace-write"` in that folder, so it can change files there (not outside it). Codex has no system prompt to add to, so how to reply (a spoken line first, a `Decide:` line for a choice) rides under your words in a `<huddle>` block, which is never shown as what you asked. Later messages to that session resume it the same way.
+- **Its questions:** a new session that needs a choice ends on a `Decide:` line; the decision panel shows it and your pick goes back to the same session.
+
+## Answer from Huddle
+
+A Claude Code background session that stops on a question is answered from the decision panel: type the answer in the box on the panel and press Enter, or hold ⌥ and say it. It goes to **that session**, never a copy (`answer.js`).
+
+- Claude Code has no command that types into a running background session. Its documented way to carry one on is used instead: `claude stop <job>` (only if its process is still alive; the conversation is kept), then `claude --bg --resume <session id> "<your answer>"`. Same session, same job id.
+- It is only done to a session that is stopped on a question at that moment (`state: blocked` in `~/.claude/jobs/<job>/state.json`). A working session is never touched. If Claude Code answers through a copy instead, Huddle says so.
+- A session that lives in your home folder: Claude Code will not start it in the background (it checks trust on the session's own folder, and trusts the home folder one session at a time, asked only in a terminal window). It keeps your answer on the session, and Huddle opens the session in Terminal (`claude attach`): choose Yes at "Trust this folder?" and it runs with your answer. Running the command from another folder does not get around this (tested, Claude Code 2.1.356).
+- Sessions asleep on a question (process gone) are now seen too, for 3 days; before, only ones with a live process were.
+- Typing to such a session in the dropdown, or "tell <name> …", goes the same way.
+- Not yet: a permission prompt or a menu in a session's own terminal window (nothing on disk to answer; the panel still only opens it), and a Codex session you ran yourself that ended on a question.
+
+Test both: `node start-answer-test.js` (fake `claude` and `codex`, throwaway HOME).
+
+## What happens
+
+1. **huddle_ask** finds the session by name (address book = your transcripts in `~/.claude/projects`: name, topic from the last prompt, folder, working/asleep).
+2. It shows a one-line preview (`→ name · topic · state`) and sends only after you confirm. Several matches → it asks which.
+3. The message goes into the local mailbox (`~/Huddle/pipe/msgs/<id>.json`), and a background deliverer wakes the target with `claude -p --resume <id>` in its folder, with full memory.
+4. The answer is saved in the mailbox and you get a macOS notification. The asking session reads it with **huddle_wait** or **huddle_inbox**. A failed delivery stays in the mailbox and notifies you.
+
+Tools: `huddle_sessions`, `huddle_ask`, `huddle_inbox`, `huddle_wait`.
+
+## Tested
+
+`node e2e-test.js` (throwaway session only): woke an asleep session, it recalled a codeword from before, reply back in about 7 s, same session id (no fork).
+
+## Open vs asleep (from the wake-up test)
+
+- **Open** = a live Claude Code process holds it (`~/.claude/sessions/<pid>.json`, pid alive). Never woken: resuming an open session splits it (the terminal never sees the turn and the transcript branches). Huddle hands these to Claude Code's built-in live messaging (SendMessage) instead.
+- **Asleep** = no live process. Woken with `claude -p --resume`, stdin closed, `CLAUDE*` env vars dropped (otherwise the child can inherit the parent's title and stop saving its transcript). About 4 s.
+- The deliverer re-checks right before waking. If the session is open (e.g. asked from the menu bar), a copy answers instead (`--fork-session`): same memory, original untouched. Tested: `node fork-test.js`.
+
+## Known limits (v0)
+
+- "Working" vs "open" = transcript touched in the last 2 minutes.
+- The sender is guessed as the newest session in the same folder.
+- Local only. Cloud sessions and the encrypted relay come later.
+
+## The map (`map.js`)
+
+One list of everything you have going, in every tool: which tool, which project, what it is **about**, what it is doing (working / waiting on you / idle / asleep) and what it needs from you. It is what Huddle reads to know what a session is before it does anything with it.
+
+- `node map.js` prints it. `node map.js --refresh` first fills in "about".
+- "About" is one plain line per session, written by one short Claude call for all sessions that need it (Haiku; `HUDDLE_MAP_MODEL` changes it), and kept in `~/Huddle/map.json`. It is redone only after a session has worked on 10 minutes past it. Sessions waiting on you go first; one still working waits until it stops.
+- The menu-bar app keeps it fresh (20 s after start, then every 3 minutes, one call at a time) and the understanding step now sees "about" and "needs the user" for each session, instead of only the last thing you asked it.
+- Browser chats (ChatGPT, Claude.ai, Grok.com) join the list when the caller passes them in (`rows({ chats })`).
+
+Test: `node map-test.js` (made-up sessions, a stand-in for Claude).
+
+## Reading a session (`sessions.conversation`)
+
+`sessions.conversation(id)` gives the full conversation of any session (Claude Code, Codex or Grok) as plain lines: `You: …` / `It: …`. Read from disk; the session is never woken or changed.
+
+- Only what you typed and what it wrote back. Its steps, their output, commands you ran, helpers and added context are left out.
+- A long one comes in parts of about 40,000 characters. Part 1 is your first request plus the newest messages; `{ part: 2 }` is the ones before, and so on. One huge message keeps its start and its end.
+- No session with that id: `null`.
+
+Test: `node conversation-test.js` (made-up transcripts for all three tools, throwaway HOME).
+
+## The brain (`chief.js`)
+
+One long-lived Claude agent (Claude Agent SDK) that hears everything you say and keeps the thread. For each thing you say it returns one plan, in the shape `brain.js` returns:
+
+- **A question for Huddle** ("what is tempo about, what should I do?"): it answers itself, in words to speak (the "chat" move). The question is never passed on to the session.
+- **An instruction** ("tell it yes"): the usual plan, which Huddle's own code carries out.
+- **It reads, and writes one thing.** `read_session` (`sessions.conversation`), `find_chats` and `read_chat` only read. `plan_goal` and `update_goal` write Huddle's own goal record (below) and nothing else. Every built-in tool is off: it cannot send, wake, start or change anything else.
+- **Small.** It gets the list of sessions and chats in full once, then only rows that changed, and opens a session's conversation only when you ask about it. Claude Code saves nothing of it, so it never shows as a session.
+- **It keeps the thread across a restart.** The last 8 things you said and what it made of them (none older than two hours) are kept in `~/Huddle/thread.json`. A new agent (after a restart of Huddle, an error, or the time limit) is given them, and the open goals, with the first thing you say.
+- It runs the `claude` already installed and signed in on this Mac (`pipe/.npmrc` leaves the SDK's own copy out). Sonnet; `HUDDLE_CHIEF_MODEL` changes it.
+- **Woken with nobody speaking** (`happened(lines, …)`): when something happens in a goal, the same agent is told what, reads what it needs, writes the record, and returns words for you ("chat") or nothing ("none"). The caller carries out no other move from a wake-up.
+- It goes wrong or takes over 45 s: the caller gets an error, that agent is let go, and the next thing you say starts a new one, which is given the kept thread and the goals.
+
+`node chief.js "what is tempo about?" "tell it yes"` asks it from a terminal and prints the plans; nothing is carried out.
+After pulling this: `cd pipe && npm install`.
+
+Test: `node chief-test.js` (made-up sessions, a stand-in for the SDK).
+
+## Goals (`goals.js`)
+
+Something you ask Huddle to see through ("make sure these 21 items get closed") is a goal. The record is one file per goal in `~/Huddle/goals` (`G1.json`, …): your words, the items in groups, which session has which group, each group's state, and a short history. It is what lets the brain manage work you are not talking about, and it outlives the brain and a restart.
+
+- The brain plans it (`plan_goal`: groups of items, each for a new session in a folder, or for a session that already exists) and returns the move `start_goal`. That only saves a plan.
+- The app reads the plan back and, after your yes, starts the groups (`menubar/main.js` `startGoal`): each task goes out through the usual mailbox, and the group keeps the mailbox record as its handle until the session has an id.
+- One group works at a time by default (`"goalSessions": 2` in `~/Huddle/menubar.json` raises it, 4 at most): each is a whole Claude Code or Codex run.
+- A group is `not started`, `working`, `waiting on you`, `stopped` (its turn ended), `failed` or `done`. Only the brain says `done` (`update_goal`), after it has seen what the session wrote. Every group done closes the goal.
+- Open goals, and a plan from the last hour that still waits for your yes, are put in front of the brain as plain lines (`brief()`), again whenever they change.
+- **The wake-up.** `check(goal, world)` works out, from the mailbox and the sessions on disk, what happened to each group since Huddle last looked: its session ended its turn, asks you something, failed, or has written nothing for 45 minutes. It is read-only; the app calls it every 5 s while a goal is open (`menubar/main.js` `tickGoals`), writes the new state down, starts the next group, and wakes the brain with what happened (`chief.happened`). Each event is raised until it is marked told (`told`), so a restart in between loses nothing, and never after.
+- A session Huddle started is a headless run: it cannot stop mid-turn, so "finished" and "asks" both arrive as the answer on its mailbox record. A session that already existed is watched as it is on disk after its task's answer. Codex and Grok: finished or not; "waiting on you" is Claude Code only.
+- A plan you never said yes to is dropped after a day. Labels are never used twice.
+- "Job" already means three other things in Huddle (a group room's task, Claude Code's background job, a card kind), so this is a goal.
+
+`node goals.js` prints the open goals. Tests: `node goals-test.js` (throwaway folder), `node chief-test.js`, and `menubar/goal-test.js` (the real app, a made-up `claude`).
+
+## Cleaning up a finished session (`cleanup.js`)
+
+Huddle asks once, on a card: "Done, and its work is merged. Clean it up?"
+
+- **Who gets asked about:** a Claude Code background session that is done, has been quiet for an hour, and whose working copy (git worktree) has nothing to lose: no unsaved files, and every commit already in the project's main branch (as this Mac last saw it; nothing is fetched).
+- **Yes:** Claude Code's own `claude rm <id>`. It takes the session off its list and deletes the working copy, and refuses by itself when that is not safe. The conversation is kept (`claude --resume` lists it). The session also leaves Huddle's list, until it works again.
+- **No:** remembered in `~/Huddle/cleanup.json`; not asked again unless the session works again.
+- `node cleanup.js` prints who would be asked about. It changes nothing.
+- Not yet: sessions with no working copy (nothing says they are finished), Codex and Grok sessions, and projects that squash their merges (the commits never reach the main branch, so Huddle cannot see they are merged).
+
+Test: `node cleanup-test.js` (throwaway HOME, real git in throwaway folders, a made-up `claude`).
+
+## Your ChatGPT history (`history.js`)
+
+Huddle finds your ChatGPT chats by topic and reads them in full. You open nothing and need not know a chat's name.
+
+- `history.find('multiplayer ai')` → chats that match: title, date, a line of what matched, in a project or not.
+- `history.read(id, { part })` → the whole chat as "You: … / It: …", in parts like `sessions.conversation()`.
+- How: one background tab on chatgpt.com in Comet or Chrome (Comet is started hidden if neither is open, and quit again after). The page asks ChatGPT's own search and chat data. Reads only.
+- Your sign-in token stays inside the page. It is never returned, logged or saved.
+- The tab closes a minute after the last read.
+- Chats live in your ChatGPT account, not in a browser: chats made in Aside or anywhere else are found.
+- Needs: signed in to ChatGPT in Comet (or Chrome), and that browser's "Allow JavaScript from Apple Events".
+- These are ChatGPT's private calls (checked 12-23). They can change without warning; then Huddle says "ChatGPT did not answer" instead of "no such chat".
+- The brain (`chief.js`) has them as two more read tools, `find_chats` and `read_chat`. Asked to pass context on, it writes the summary itself and returns the usual "ask" plan; the app reads it back and sends only after yes.
+- Not done: more than the first page of search results (about 30), Claude.ai and Grok history, Aside (it refuses page scripts).
+
+Tests: `history-test.js` (the real page scripts against a stand-in site), `chief-test.js`. By hand, titles and counts only: `node pipe/history.js find "words"`, `node pipe/history.js read <id>`.
+

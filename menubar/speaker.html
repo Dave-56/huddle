@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Huddle speaker</title>
+<!-- Never shown. Plays sound that arrives in pieces (16-bit mono), so an answer starts as soon as its first piece is here. -->
+<script>
+let ctx = new AudioContext({ sampleRate: 24000 }), cur = 0, at = 0, live = new Set(), waitEnd = null; // made at once: the first answer must not wait for the Mac's sound to wake up
+const stop = () => { clearTimeout(waitEnd); for (const s of live) { try { s.stop(); } catch {} } live.clear(); };
+window.speaker.on((ev) => {
+  if (ev.t === 'stop') { cur = 0; return stop(); }
+  if (ev.t === 'start') { stop(); cur = ev.id; ctx.resume(); at = 0; return; }
+  if (ev.id !== cur) return;
+  if (ev.t === 'chunk') {
+    const b = ev.data, n = b.byteLength >> 1, view = new DataView(b.buffer, b.byteOffset, n * 2);
+    const buf = ctx.createBuffer(1, n, ev.rate), ch = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) ch[i] = view.getInt16(i * 2, true) / 32768;
+    const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
+    const when = Math.max(at, ctx.currentTime + 0.03); // pieces play back to back; a late piece starts now
+    src.start(when); at = when + buf.duration;
+    live.add(src); src.onended = () => live.delete(src);
+  }
+  if (ev.t === 'end') { const id = ev.id; waitEnd = setTimeout(() => { if (id === cur) window.speaker.done(id); }, Math.max(0, (at - ctx.currentTime) * 1000) + 120); }
+});
+</script>

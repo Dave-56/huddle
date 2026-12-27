@@ -1,0 +1,211 @@
+// node pipe/chief-test.js : Huddle's brain, with made-up sessions and a stand-in for the Claude Agent SDK.
+// Nothing real is read, no Claude is started. Its goal record and kept thread go in a throwaway folder.
+const assert = require('node:assert');
+const HOME = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'huddle-chief-test-'));
+process.env.HUDDLE_HOME = HOME;
+const chief = require('./chief');
+let n = 0; const ok = (name, pass, extra) => { n++; console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${pass || extra === undefined ? '' : '  ' + JSON.stringify(extra)}`); assert.ok(pass, name); };
+const T = Date.now();
+const tempo = { kind: 'session', id: 'id-tempo', source: 'claude', name: 'tempo', state: 'waiting', lastActive: T - 60000, about: 'Payments research: buying a phone number', needs: 'Create a Monid account?', said: 'I need an account.' };
+const landing = { kind: 'session', id: 'id-landing', source: 'codex', name: 'landing page', state: 'asleep', lastActive: T - 3600000, topic: 'ship it', said: 'Shipped.' };
+const chat = { kind: 'chat', id: 'chat:1', site: 'chatgpt', name: 'Pricing ideas', said: 'Try $9.' };
+const who = [tempo, landing, chat], folders = [{ name: 'huddle', dir: '/dev/huddle' }, { name: 'bible-trivia', dir: '/dev/bible-trivia' }];
+
+// The stand-in: `script(text, useTool)` plays Claude for one thing said and returns its last message.
+function fake(script) {
+  const seen = { started: 0, closed: 0, got: [], options: null };
+  return { seen,
+    tool: (name, description, schema, handler) => ({ name, handler }),
+    createSdkMcpServer: (o) => o,
+    query: ({ prompt, options }) => {
+      seen.started++; seen.options = options;
+      const useTool = (a) => options.mcpServers.brain.tools[0].handler(a).then(r => r.content[0].text);
+      const g = (async function* () { for await (const m of prompt) { seen.got.push(m.message.content); const r = await script(m.message.content, useTool); if (r !== undefined) yield typeof r === 'string' ? { type: 'result', subtype: 'success', result: r } : r; } })();
+      g.close = () => { seen.closed++; };
+      return g;
+    } };
+}
+const last = (sdk) => sdk.seen.got[sdk.seen.got.length - 1];
+
+(async () => {
+  // 1. a question about a session: it reads the session and answers itself
+  const reads = [], looked = [];
+  let tooled = '';
+  let sdk = fake(async (text, useTool) => {
+    if (/what is tempo about/.test(text)) { tooled = await useTool({ session: 'S1' }); return 'Here: {"action": "chat", "reply": "Tempo is your payments research. It wants a Monid account, and I would say yes.", "confident": true}'; }
+    if (/tell it yes/.test(text)) return '{"action": "answer_pending", "answer": {"kind": "yes", "text": "yes"}, "confident": true}';
+    if (/ask landing/.test(text)) return '{"action": "ask", "to": "S2", "message": "add pricing", "confident": true}';
+    if (/get them to agree/.test(text)) return '{"action": "huddle", "members": ["S1", "s3"], "message": "agree on price", "job": {"doer": "S2", "task": "update the page"}, "confident": true}';
+    if (/start codex/.test(text)) return '{"action": "new", "tool": "codex", "folder": "P2", "message": "fix the timer", "confident": true}';
+    return '{"action": "chat", "reply": "ok", "confident": true}';
+  });
+  let c = chief.start({ sdk, read: (id, o) => { reads.push([id, o.part]); return { text: 'You: research payments\n\nIt: I need a Monid account. Create one?' }; }, onRead: (w) => looked.push(w.name) });
+
+  let p = await c.understand('what is tempo about, what should I do?', who, { pending: { text: 'tempo asks: Create a Monid account?' } }, folders);
+  const o = sdk.seen.options;
+  ok('the agent has five tools of its own (three read, two write the goal record); every built-in tool is off', Array.isArray(o.tools) && o.tools.length === 0 && o.allowedTools.join() === 'mcp__brain__read_session,mcp__brain__find_chats,mcp__brain__read_chat,mcp__brain__plan_goal,mcp__brain__update_goal' && Object.keys(o.mcpServers).join() === 'brain' && o.mcpServers.brain.tools.map(t => t.name).join() === 'read_session,find_chats,read_chat,plan_goal,update_goal' && o.strictMcpConfig === true, o.allowedTools);
+  ok('it reads no settings and its conversation is not saved by Claude Code, so it is never listed as a session', o.settingSources.length === 0 && o.persistSession === false && /huddle-chief$/.test(o.cwd));
+  ok('what it is told to be: the moves and the reply format of the old step, and never to pass a question on', o.systemPrompt === chief.SYSTEM && chief.SYSTEM.includes(require('./brain').CAN) && chief.SYSTEM.includes(require('./brain').FORMAT) && /NEVER pass their question on to the session/.test(chief.SYSTEM));
+  ok('the first thing said carries the whole list, with labels, and the folders', /Sessions and chats:\nS1\. \[Claude session\] "tempo" \| waiting.*needs the user: Create a Monid account\?.*\nS2\. \[Codex session\] "landing page".*\nS3\. \[ChatGPT chat\] "Pricing ideas"/.test(sdk.seen.got[0]) && /P1\. huddle\nP2\. bible-trivia/.test(sdk.seen.got[0]), sdk.seen.got[0]);
+  ok('it is told what Huddle is waiting on, and what was said', /HUDDLE IS WAITING ON THE USER: tempo asks: Create a Monid account\?/.test(sdk.seen.got[0]) && /The user said: "what is tempo about, what should I do\?"$/.test(sdk.seen.got[0]));
+  ok('a question: it opens that session (by its real id) and reads the conversation', reads.length === 1 && reads[0][0] === 'id-tempo' && reads[0][1] === 1 && /I need a Monid account/.test(tooled) && looked.join() === 'tempo', reads);
+  ok('…and answers itself: the "chat" move with words to speak. Nothing is addressed to the session', p.action === 'chat' && /payments research/.test(p.reply) && p.to === null && p.opened.join() === 'tempo' && typeof p.ms === 'number', p);
+
+  // 2. the thread is kept; only what changed is sent again
+  p = await c.understand('tell it yes', who, {}, folders);
+  ok('the next thing said goes to the SAME agent, and the list is not sent again', sdk.seen.started === 1 && last(sdk) === 'The user said: "tell it yes"', last(sdk));
+  ok('an instruction comes back as the usual plan, for the old code to carry out', p.action === 'answer_pending' && p.answer.kind === 'yes' && p.opened.length === 0, p);
+  const landing2 = { ...landing, state: 'working', lastActive: T }, brandNew = { kind: 'session', id: 'id-new', source: 'grok', name: 'names', state: 'asleep', lastActive: T, topic: 'name it' };
+  p = await c.understand('ask landing to add pricing', [landing2, brandNew, { ...tempo, lastActive: T - 600000 }, chat], {}, folders);
+  ok('only rows that changed are sent, under the label they already had; time passing alone is no change', /^Changed since you last heard:\nS2\. \[Codex session\] "landing page" \| working.*\nS4\. \[Grok session\] "names"[^\n]*\n\nThe user said/.test(last(sdk)) && !/tempo|Pricing|Project folders/.test(last(sdk)), last(sdk));
+  ok('a label in the plan is the real session, as it is now', p.action === 'ask' && p.to === landing2 && p.message === 'add pricing', p.to);
+  p = await c.understand('get them to agree', [landing2, brandNew, tempo, chat], { picked: ['3 (tempo)', '4 (Pricing ideas)'], last: 'landing page' }, folders);
+  ok('what you clicked is said by label', /CLICKED these in the dropdown: S1 \(tempo\), S3 \(Pricing ideas\)\./.test(last(sdk)) && /just talking with: landing page/.test(last(sdk)), last(sdk));
+  ok('members and the one who does the job are real sessions and chats', p.action === 'huddle' && p.members[0] === tempo && p.members[1] === chat && p.job.doer === landing2 && p.job.task === 'update the page', p.members.map(m => m.name));
+  p = await c.understand('start codex in bible trivia', [landing2, brandNew, tempo, chat], {}, folders);
+  ok('a folder number is the real folder', p.action === 'new' && p.tool === 'codex' && p.folder === folders[1] && p.message === 'fix the timer', p.folder);
+
+  // 3. what it did not hear itself is told with the next thing said, once
+  c.note('The user said "more" and the old step handled it.'); c.note('Sending to tempo failed: asleep in the home folder.');
+  await c.understand('hello', [landing2, brandNew, tempo, chat], {}, folders);
+  ok('notes ride along with the next thing said', /^Since you last heard:\nThe user said "more" and the old step handled it\.\nSending to tempo failed: asleep in the home folder\.\n\nThe user said: "hello"$/.test(last(sdk)), last(sdk));
+  await c.understand('hello again', [landing2, brandNew, tempo, chat], {}, folders);
+  ok('…once', last(sdk) === 'The user said: "hello again"');
+
+  // 4. the tool says in plain words what it cannot do
+  const tool = sdk.seen.options.mcpServers.brain.tools[0].handler, text = async (a) => (await tool(a)).content[0].text;
+  ok('a browser chat cannot be opened; a label that is not on the list is refused', /chat in the browser/.test(await text({ session: 'S3' })) && /No session has the label "S9"/.test(await text({ session: 'S9' })) && /No session has the label/.test(await text({ session: '../../x' })));
+  ok('an older part can be asked for', (await text({ session: 'S1', part: 2 }), reads[reads.length - 1].join() === 'id-tempo,2'));
+  c.close();
+  ok('closing lets the agent go', sdk.seen.closed === 1);
+
+  // 5. when it goes wrong: a plain error, and a fresh agent next time
+  let turn = 0;
+  sdk = fake(async () => (++turn === 1 ? 'I am not sure what you mean.' : turn === 3 ? { type: 'result', subtype: 'error_during_execution', is_error: true } : '{"action": "chat", "reply": "ok", "confident": true}'));
+  c = chief.start({ sdk, read: () => null });
+  let err = null; try { await c.understand('mumble', who, {}, folders); } catch (e) { err = e; }
+  ok('an answer that is not a plan: it throws, and that agent is let go', !!err && sdk.seen.closed === 1 && !c.busy(), err && err.message);
+  p = await c.understand('hello', who, {}, folders);
+  ok('the next thing said starts a new agent, which gets the whole list again', sdk.seen.started === 2 && p.reply === 'ok' && /\n\nSessions and chats:\nS1\. /.test(last(sdk)), last(sdk));
+  err = null; try { await c.understand('hello', who, {}, folders); } catch (e) { err = e; }
+  ok('Claude reports an error: it throws', !!err && sdk.seen.closed === 2, err && err.message);
+
+  sdk = fake(() => new Promise(() => {})); // never answers
+  c = chief.start({ sdk, read: () => null });
+  err = null; try { await c.understand('hello', who, {}, folders, { timeout: 30 }); } catch (e) { err = e; }
+  ok('no answer in time: it throws "took too long" and the agent is let go', err?.message === 'took too long' && sdk.seen.closed === 1 && !c.busy(), err && err.message);
+
+  // 6. one at a time, in the order you spoke
+  const order = [];
+  sdk = fake(async (text) => { const w = /"(\w+)"$/.exec(text)[1]; order.push('in ' + w); await new Promise(r => setTimeout(r, w === 'one' ? 30 : 1)); order.push('out ' + w); return `{"action": "chat", "reply": "${w}", "confident": true}`; });
+  c = chief.start({ sdk, read: () => null });
+  const [a, b] = await Promise.all([c.understand('one', who), c.understand('two', who)]);
+  ok('two things said close together are answered one after the other', order.join() === 'in one,out one,in two,out two' && a.reply === 'one' && b.reply === 'two', order);
+  c.close();
+
+  // 7. your ChatGPT history: found by topic, read, summed up, and handed to a session as ONE usual plan
+  {
+    const asked = [], status = [];
+    const web = { find: async (t) => { asked.push('find ' + t); if (/broken/.test(t)) throw new Error('ChatGPT is signed out in Comet. Sign in to ChatGPT there and try again.'); if (/nothing/.test(t)) return [];
+        return [{ id: 'c-1', title: 'Researching Multiplayer', when: '2026-12-20', snippet: 'one AI room', project: true }, { id: 'c-2', title: 'Group chats with AI', when: '2026-11-02', snippet: '', project: false }]; },
+      read: async (id, o) => { asked.push(`read ${id} ${o.part}`); return { text: 'You: what is multiplayer ai?\n\nIt: Many people, one AI room.' }; } };
+    let seenList = '', seenChat = '';
+    const sdk2 = fake(async (text, useTool) => {
+      const t = (i) => (a) => sdk2.seen.options.mcpServers.brain.tools[i].handler(a).then(r => r.content[0].text);
+      if (/multiplayer/.test(text)) { seenList = await t(1)({ topic: 'multiplayer ai' }); seenChat = await t(2)({ chat: 'C1' }); await t(2)({ chat: 'c2', part: 2 });
+        return '{"action": "ask", "to": "S2", "message": "From two ChatGPT chats: many people share one AI room. Open: pricing.", "confident": true}'; }
+      return '{"action": "chat", "reply": "ok", "confident": true}';
+    });
+    const c2 = chief.start({ sdk: sdk2, chats: web, onRead: (w) => status.push(w.name) });
+    const p = await c2.understand('look at my ChatGPT chats about multiplayer AI and send the context to landing', who, {}, folders);
+    ok('it searches by topic and is shown each chat by label, date and what matched; you named no chat', asked[0] === 'find multiplayer ai' && seenList.includes('C1. "Researching Multiplayer" (in a project), 2026-12-20: one AI room') && seenList.includes('C2. "Group chats with AI", 2026-11-02'), seenList);
+    ok('it reads the chats in full by label, older parts too', asked.slice(1).join() === 'read c-1 1,read c-2 2' && /^The ChatGPT chat "Researching Multiplayer"/.test(seenChat) && seenChat.includes('Many people, one AI room.'), asked);
+    ok('the result is ONE usual plan: its own summary, addressed to the session you named', p.action === 'ask' && p.to.name === 'landing page' && /two ChatGPT chats/.test(p.message), p);
+    ok('the plan says which ChatGPT chats it read (so Huddle reads the summary back before sending)', p.chats.join() === 'Researching Multiplayer,Group chats with AI' && p.opened.length === 0, p.chats);
+    ok('what it is doing can be shown while it works', status.join() === 'your ChatGPT chats,Researching Multiplayer,Group chats with AI', status);
+    const tool = (i, a) => sdk2.seen.options.mcpServers.brain.tools[i].handler(a).then(r => r.content[0].text);
+    ok('ChatGPT cannot be reached: it is told why, in plain words, not "no chats"', (await tool(1, { topic: 'broken' })) === 'Could not search ChatGPT: ChatGPT is signed out in Comet. Sign in to ChatGPT there and try again.');
+    ok('nothing found: it is told to try other words', /found no chat for "nothing"\. Try other words/.test(await tool(1, { topic: 'nothing' })));
+    ok('a label that find_chats never gave is refused', /No chat has the label "C9"/.test(await tool(2, { chat: 'C9' })) && /No chat has the label/.test(await tool(2, { chat: '../x' })));
+    const q = await c2.understand('thanks', who, {}, folders);
+    ok('the next plan starts clean: no chats read', q.chats.length === 0);
+    c2.close();
+
+    // each read gives it more time: three slow reads longer than the limit, and it still answers
+    const slow = { find: async () => { await new Promise(r => setTimeout(r, 60)); return [{ id: 'c-1', title: 'A', when: '', snippet: '', project: false }]; }, read: async () => { await new Promise(r => setTimeout(r, 60)); return { text: 'x' }; } };
+    const sdk3 = fake(async (text) => { const t = (i, a) => sdk3.seen.options.mcpServers.brain.tools[i].handler(a); await t(1, { topic: 'a' }); await t(2, { chat: 'C1' }); await t(2, { chat: 'C1' }); return '{"action": "chat", "reply": "done", "confident": true}'; });
+    const c3 = chief.start({ sdk: sdk3, chats: slow });
+    const r = await c3.understand('sum up my chats', who, {}, folders, { timeout: 100 });
+    ok('several reads take longer than one answer may: each read gives it more time', r.reply === 'done' && r.ms > 150, r.ms);
+    c3.close();
+  }
+
+  // 8. goals: a plan is saved on disk, started only by Huddle, and a new agent is given the record and the thread
+  {
+    const goals = require('./goals'), mem = { list: [], load() { return this.list; }, save(l) { this.list = l; } };
+    let planned = '', updated = '';
+    const script = async (all, tools) => {
+      const text = /The user said: "(.*)"$/.exec(all)[1]; // only what was just said, not the thread it was given
+      if (/get these closed/.test(text)) { planned = await tools.plan_goal({ goal: 'get these four items closed', groups: [
+          { title: 'Easy fixes', items: ['fix the typo', 'rename the button'], folder: 'P1' }, { title: 'Timer', items: ['fix the timer'], tool: 'codex', folder: 'P2' }, { title: 'Pricing', items: ['add pricing'], session: 'S2' }] });
+        return `{"action": "start_goal", "goal": "${/Saved as (G\d+)/.exec(planned)[1]}", "confident": true}`; }
+      if (/easy ones are done/.test(text)) { updated = await tools.update_goal({ goal: 'g1', group: 1, state: 'done', note: 'both merged' }); return '{"action": "chat", "reply": "Noted.", "confident": true}'; }
+      if (/boom/.test(text)) return 'not a plan';
+      return '{"action": "chat", "reply": "Two groups left.", "confident": true}';
+    };
+    const fake2 = () => { const f = fake((text) => script(text, Object.fromEntries(f.seen.options.mcpServers.brain.tools.map(t => [t.name, (a) => t.handler(a).then(r => r.content[0].text)])))); return f; };
+    let s8 = fake2(), c8 = chief.start({ sdk: s8, read: () => null, thread: mem });
+    let p = await c8.understand('get these closed: typo, button, timer, pricing', who, {}, folders);
+    const g = goals.get('G1');
+    ok('a goal is saved as a plan: the user\'s words, the groups, and nothing started', g && g.state === 'planned' && g.goal === 'get these four items closed' && g.groups.length === 3 && g.groups.every(x => x.state === 'not started' && !x.msg) && /Saved as G1: a plan, nothing is started/.test(planned), planned);
+    ok('a group knows its folder, its tool, or the session that already exists and takes it', g.groups[0].dir === '/dev/huddle' && g.groups[0].own && g.groups[1].tool === 'codex' && g.groups[1].dir === '/dev/bible-trivia' && g.groups[2].session.id === 'id-landing' && !g.groups[2].own, g.groups);
+    ok('the plan comes back as the start_goal move with the record, for Huddle to read back and start', p.action === 'start_goal' && p.goal.id === 'G1' && p.goal.groups.length === 3, p);
+    const tool = (name, a) => s8.seen.options.mcpServers.brain.tools.find(t => t.name === name).handler(a).then(r => r.content[0].text);
+    ok('a label that is not on the list is refused in words, and nothing is saved', /"S9" is not a session on the list/.test(await tool('plan_goal', { goal: 'x', groups: [{ title: 'a', items: ['b'], session: 'S9' }] })) && /No project folder has the label "P9"/.test(await tool('plan_goal', { goal: 'x', groups: [{ title: 'a', items: ['b'], folder: 'P9' }] })) && /needs at least one group/.test(await tool('plan_goal', { goal: 'x', groups: [] })) && goals.all().length === 1);
+    ok('a plan cannot be marked done before it has started, and a group with nothing to change is refused', /a plan that has not started/.test(await tool('update_goal', { goal: 'G1', group: 1, state: 'done' })) && /Say what changed for that group/.test(await tool('update_goal', { goal: 'G1', group: 1 })) && goals.get('G1').groups[0].state === 'not started');
+    goals.start('G1');
+    p = await c8.understand('the easy ones are done', who, {}, folders);
+    ok('once started, the record is put in front of it', /Goals you look after \(Huddle's record on disk\):\nG1\. "get these four items closed" \| open, started 0m ago \| 0 of 3 groups done\n  group 1 "Easy fixes" \| not started \| a new session \| items: \(1\) fix the typo \(2\) rename the button/.test(last(s8)), last(s8));
+    ok('it writes down that a group is done, with a note', goals.get('G1').groups[0].state === 'done' && goals.get('G1').groups[0].note === 'both merged' && /Written down\.\nG1\. .*1 of 3 groups done/.test(updated), updated);
+    await c8.understand('thanks', who, {}, folders);
+    ok('the record is sent again only when it changed', /1 of 3 groups done/.test(last(s8)));
+    await c8.understand('thanks again', who, {}, folders);
+    ok('…and not when only time passed', last(s8) === 'The user said: "thanks again"', last(s8));
+    ok('a goal or group that does not exist, or a state it may not set, is refused in words', /There is no goal "G9"/.test(await tool('update_goal', { goal: 'G9', group: 1, state: 'done' })) && /has no group 7/.test(await tool('update_goal', { goal: 'G1', group: 7, state: 'done' })) && /state is "done" or "not done"/.test(await tool('update_goal', { goal: 'G1', group: 2, state: 'working' })) && /Say what changed/.test(await tool('update_goal', { goal: 'G1' })) && /There is no goal/.test(await tool('update_goal', { goal: '../x', close: 'done' })));
+    let err = null; try { await c8.understand('boom', who, {}, folders); } catch (e) { err = e; }
+    p = await c8.understand('where are we?', who, {}, folders);
+    ok('after an error the new agent is given the goals again, and how the conversation went', !!err && s8.seen.started === 2 && /^You were restarted and remember nothing of this conversation\. This is how it went \(oldest first\):\n0m ago the user said: "get these closed: typo, button, timer, pricing" → you planned goal G1 and Huddle asked them to say yes\n0m ago the user said: "the easy ones are done" → you answered: "Noted\."/.test(last(s8)) && /Goals you look after[^]*1 of 3 groups done/.test(last(s8)) && p.reply === 'Two groups left.', last(s8));
+    ok('what failed is not kept as said-and-answered', !mem.list.some(t => t.said === 'boom') && mem.list.length === 5, mem.list);
+    c8.close();
+    // a restart of the app: a new brain, the same disk
+    s8 = fake2(); c8 = chief.start({ sdk: s8, read: () => null, thread: mem });
+    await c8.understand('and now?', who, {}, folders);
+    ok('after a restart of Huddle the new brain gets the thread and the goals from disk', /You were restarted[^]*the user said: "where are we\?" → you answered: "Two groups left\."/.test(s8.seen.got[0]) && /Goals you look after[^]*G1\. /.test(s8.seen.got[0]), s8.seen.got[0]);
+    mem.list = mem.list.map(t => ({ ...t, at: Date.now() - 3 * 3600000 }));
+    const s9 = fake2(), c9 = chief.start({ sdk: s9, read: () => null, thread: mem });
+    await c9.understand('hello', who, {}, folders);
+    ok('a thread older than two hours is not brought back', !/You were restarted/.test(s9.seen.got[0]));
+    goals.setGroup('G1', 2, { state: 'done' }); goals.setGroup('G1', 3, { state: 'done' });
+    await c9.understand('hello again', who, {}, folders);
+    ok('every group done closes the goal, and it is told there are none left', goals.get('G1').state === 'done' && /Goals you look after: none are open now\./.test(last(s9)), last(s9));
+    c8.close(); c9.close();
+
+    // 9. woken with nobody speaking: it is told what happened and returns what the user should hear, or nothing
+    const mem2 = { list: [], load() { return this.list; }, save(l) { this.list = l; } };
+    const s10 = fake(async (all) => /NOBODY SPOKE/.test(all) ? (/quiet one/.test(all) ? '{"action": "none"}' : '{"action": "chat", "reply": "The easy fixes are done. Two groups left.", "confident": true}') : '{"action": "chat", "reply": "ok", "confident": true}');
+    const c10 = chief.start({ sdk: s10, read: () => null, thread: mem2 });
+    let w = await c10.happened(['G1 group 1 "Easy fixes" (session "easy") ended its turn. It said: "Both closed."', 'G1 group 2 "Timer" could not run: x'], who, {}, folders);
+    ok('it is given the list as usual, then what happened, marked as nobody speaking', /^Sessions and chats:\nS1\. /.test(s10.seen.got[0]) && /\n\nNOBODY SPOKE\. Huddle woke you because this happened:\n- G1 group 1 "Easy fixes" \(session "easy"\) ended its turn\. It said: "Both closed\."\n- G1 group 2 "Timer" could not run: x$/.test(s10.seen.got[0]) && !/The user said/.test(s10.seen.got[0]), s10.seen.got[0]);
+    ok('what it returns is words for the user; no words of theirs are made up as a message', w.action === 'chat' && w.reply === 'The easy fixes are done. Two groups left.' && w.message === '', w);
+    w = await c10.happened(['G1 group 3 "quiet one" ended its turn.'], who, {}, folders);
+    ok('it may choose to say nothing', w.action === 'none' && !w.reply, w);
+    await c10.understand('what was that?', who, {}, folders);
+    ok('it is the same agent as the one you talk to, so it knows what it just told you', s10.seen.started === 1 && last(s10) === 'The user said: "what was that?"');
+    ok('the kept thread says that Huddle woke it, not that you spoke', /^\(nobody spoke; Huddle woke you\) G1 group 1/.test(mem2.list[0].said) && /you answered: "The easy fixes are done/.test(mem2.list[0].did) && mem2.list[1].did === 'you chose to say nothing', mem2.list);
+    ok('how to behave when woken is part of what it is told to be', /NOBODY SPOKE/.test(chief.SYSTEM) && /never return any other move/.test(chief.SYSTEM));
+    c10.close();
+  }
+  require('node:fs').rmSync(HOME, { recursive: true, force: true });
+
+  console.log(`\n${n} checks passed`);
+})().catch(e => { console.error('\nFAILED:', e.message); process.exit(1); });

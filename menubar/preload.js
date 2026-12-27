@@ -1,0 +1,17 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('huddle', {
+  team: () => ipcRenderer.invoke('team'),
+  activity: () => ipcRenderer.invoke('activity'),
+  elsewhere: () => ipcRenderer.invoke('elsewhere'),
+  turn: (id) => ipcRenderer.invoke('turn', id),
+  seen: (id) => ipcRenderer.invoke('seen', id),
+  focus: (m) => ipcRenderer.invoke('focus', m),
+  unfocus: () => ipcRenderer.invoke('unfocus'),
+  openSession: (id) => ipcRenderer.invoke('open-session', id),
+  resetPosition: () => ipcRenderer.invoke('reset-position'),
+  hide: () => ipcRenderer.invoke('hide'),
+  setup: () => ipcRenderer.invoke('onboard-left'),
+  openSetup: () => ipcRenderer.invoke('onboard-open'),
+  on: (ch, fn) => ipcRenderer.on(ch, (_e, arg) => fn(arg)),
+});

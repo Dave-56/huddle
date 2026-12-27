@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:">
+<title>Huddle</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="panel card">
+  <div class="grip" id="grip" title="Drag to move · double-click to put back"><i></i></div>
+  <header class="phead">
+    <div class="brand" id="brand"></div>
+  </header>
+
+  <div class="scroll">
+    <div id="list"></div>
+  </div>
+  <div class="talk" title="Hold ⌥ Option and talk. Let go to send."><span class="key">⌥</span><span>Hold and talk to Huddle</span></div>
+
+  <section id="detail" class="detail" hidden>
+    <div id="dHead" class="dhead"></div>
+    <div id="dBody" class="dbody"></div>
+    <div id="dQ" class="q" hidden></div>
+    <div class="talk" title="Hold ⌥ Option and talk. It goes to this one."><span class="key">⌥</span><span id="dTalkText">Hold and answer</span></div>
+  </section>
+</div>
+<script src="rank.js"></script>
+<script src="marks.js"></script>
+<script src="renderer.js"></script>
+</body>
+</html>

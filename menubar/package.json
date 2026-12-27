@@ -1,0 +1,18 @@
+{
+  "name": "huddle-menubar",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Huddle menu-bar app: your Claude Code team at a glance",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "key": "node ../pipe/key.js",
+    "check": "node --check main.js && node --check renderer.js && node --check icon.js && node --check traypill.js && node --check preload.js && node --check onboarding.js && node --check onboard-logic.js && node --check onboard.js && node --check onboard-preload.js && node --check bubble.js && node --check decide-context.js",
+    "test:onboard": "node onboard-test.js",
+    "test:decide-context": "node decide-context-test.js"
+  },
+  "devDependencies": {
+    "electron": "33.2.1"
+  },
+  "license": "MIT"
+}

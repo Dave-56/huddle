@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Huddle</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav id="side">
+  <div class="drag"></div>
+  <div class="ws"><span class="ws-ic">☺</span><b>Huddle</b></div>
+  <div class="side-head">PROJECTS <button id="addProjectBtn" class="icon-btn" aria-label="New project">+</button></div>
+  <div id="projectList"></div>
+  <div class="side-head">BUDDIES <button id="addBuddyBtn" class="icon-btn" aria-label="Add buddy">+</button></div>
+  <div id="buddyList"></div>
+  <div class="side-foot"><span class="me">P</span><b>Precious</b></div>
+</nav>
+<aside id="list">
+  <div class="drag"></div>
+  <div class="list-head"><b id="projTitle">Chats</b>
+    <button id="projSettingsBtn" class="icon-btn" aria-label="Project settings" title="Project instructions"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg></button>
+    <button id="newChatBtn" class="icon-btn" aria-label="New chat" title="New chat"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4Z"/></svg></button></div>
+  <div id="chatList"></div>
+</aside>
+
+<main id="main">
+  <section id="newChat" hidden>
+    <div class="new-wrap">
+      <h1>Start a chat</h1>
+      <p class="muted">Say what you want to talk about. Pick who joins. They take it from there.</p>
+      <textarea id="newText" rows="6" placeholder="e.g. Look into the agent messaging space: these companies, recent news, numbers, and what's missing."></textarea>
+      <div id="newAttach" class="pending"></div>
+      <div class="muted small">Who joins</div>
+      <div id="newBuddies" class="chips"></div>
+      <div class="row">
+        <button id="newAttachBtn" class="ghost">Attach</button>
+        <span class="muted small">Tip: press fn twice to dictate</span>
+        <button id="newCancelBtn" class="ghost">Cancel</button>
+        <button id="startBtn" class="primary">Start chat</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="chat" hidden>
+    <header class="chat-head">
+      <div class="drag"></div>
+      <h2 id="chatTitle"></h2>
+      <div id="chatFaces" class="faces"></div>
+      <span id="chatStatus" class="pill"></span>
+    </header>
+    <div id="msgs"></div>
+    <div id="thinking" class="thinking" hidden></div>
+    <footer class="composer-wrap">
+      <div id="drop" class="composer">
+        <div id="pending" class="pending"></div>
+        <textarea id="text" rows="2" placeholder="Message the chat, @ a buddy"></textarea>
+        <div class="row">
+          <button id="attachBtn" class="icon-btn" aria-label="Attach files" title="Attach"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 01-7.8-7.8l8.6-8.6a3.7 3.7 0 015.2 5.2l-8.6 8.6a1.8 1.8 0 01-2.6-2.6l8-8"/></svg></button>
+          <span class="muted small">Enter to send · Shift+Enter new line · fn fn to dictate</span>
+          <button id="sendBtn" class="send" aria-label="Send"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+        </div>
+      </div>
+    </footer>
+  </section>
+
+  <section id="empty"><div class="muted">Pick a chat or start a new one.</div></section>
+</main>
+
+<dialog id="buddyDlg">
+  <form method="dialog">
+    <h3 id="bTitle">New buddy</h3>
+    <label>Name <input id="bName" required maxlength="20"></label>
+    <label>Job <input id="bJob" placeholder="e.g. Reads Discord exports and finds pain points"></label>
+    <div class="row"><button value="cancel" class="ghost" formnovalidate>Cancel</button><button id="bSave" value="ok" class="primary">Add</button></div>
+  </form>
+</dialog>
+<dialog id="projDlg">
+  <form method="dialog">
+    <h3 id="pTitle">New project</h3>
+    <label>Name <input id="pName" required maxlength="40" placeholder="e.g. Agent comms"></label>
+    <label>Instructions for buddies <textarea id="pInstr" rows="5" placeholder="e.g. We're sizing the agent messaging market. US only. Cite every number."></textarea></label>
+    <div class="row"><button id="pDelete" value="delete" class="ghost danger" formnovalidate hidden>Delete project</button><button value="cancel" class="ghost" formnovalidate>Cancel</button><button id="pSave" value="ok" class="primary">Create</button></div>
+  </form>
+</dialog>
+<div id="toast" hidden></div>
+<script src="renderer.js"></script>
+</body>
+</html>

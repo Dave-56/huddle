@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>dev.huddle.listen</string>
+  <key>CFBundleName</key><string>Huddle Listen</string>
+  <key>CFBundleExecutable</key><string>HuddleListen</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.1</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Huddle listens while you talk to your sessions, after you press Option-Space.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Huddle turns what you say into text on this Mac so it can send it to your sessions.</string>
+</dict>
+</plist>
