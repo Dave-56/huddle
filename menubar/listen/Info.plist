@@ -10,7 +10,7 @@
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>Huddle listens while you talk to your sessions, after you press Option-Space.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Huddle listens while you talk to your sessions, while you hold the Option key.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>Huddle turns what you say into text on this Mac so it can send it to your sessions.</string>
 </dict>
 </plist>

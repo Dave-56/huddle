@@ -1,5 +1,5 @@
 // Huddle menu-bar app: tray icon + dark dropdown + voice bubble, over the pipe (../pipe).
-const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, globalShortcut, screen, shell, Notification, clipboard, powerMonitor } = require('electron');
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, screen, shell, Notification, clipboard, powerMonitor } = require('electron');
 const { spawn, execFile, execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -174,7 +174,7 @@ function updateGlance() {
   traypill.pill(text, g.needs.length ? 'needs' : '').then(img => {
     if (img && !img.isEmpty()) { tray.setImage(img); tray.setTitle(''); } else { tray.setImage(trayImage()); tray.setTitle(title); }
   });
-  tray.setToolTip(`${tip}\n⌥ Space to talk`);
+  tray.setToolTip(`${tip}\nHold ⌥ to talk`);
 }
 
 // ---- what needs you: one thing an agent needs from you. Nothing pops up for it. ----
@@ -489,7 +489,7 @@ function tickWork() {
   const tag = f.doing ? `${short1(f.to)} · working` : f.from && f.to ? `${short1(f.from)} → ${short1(f.to)}` : m.to.name;
   showWork({ color, status: m.activity || 'Talking it through', tag, text: '', hint: '', strength: 0.45 });
 }
-// ---- voice: press ⌥ Space, talk, stop talking; it sends after a short beat ----
+// ---- voice: hold ⌥, talk, let go; it sends after a short beat ----
 let listening = null, pendingSend = null;
 const toBubble = (ev) => (ev.t !== 'level' && console.log('bubble', JSON.stringify(ev)), bubble) && bubble && !bubble.isDestroyed() && bubble.webContents.send('voice', ev); // pasted text is never logged
 function hideBubble(ms = 0) { const e = shown; setTimeout(() => { if (e !== shown || talking) return; if (bubble && !listening && !pendingSend) bubble.hide(); placePills(); }, ms); }
@@ -595,7 +595,7 @@ function startVoice(opts = {}) {
   voice.stopSaying(); talking = false; shown++; if (decision) decision.at = Date.now();
   if (opts.hold && (listening || pendingSend)) return trace('mic not opened', { why: listening ? 'the mic is already open' : 'a message is about to send', ...micState() });
   trace('mic opening', { by: opts.hold ? 'key' : opts.follow ? 'follow-up' : 'other', ...micState() });
-  if (pendingSend) return cancelVoice('⌥ Space pressed again before it sent');
+  if (pendingSend) return cancelVoice('you started talking again before it sent');
   if (listening) return listening.stop();
   win.hide();
   const p = under(BW, BH); bubble.setBounds({ x: p.x, y: p.y, width: BW, height: bubbleH }, false); bubble.showInactive(); placePills();
@@ -1131,7 +1131,7 @@ app.whenReady().then(() => {
   saveSettings();
   if (app.dock) app.dock.hide();
   tray = new Tray(trayImage());
-  tray.setToolTip('Huddle · ⌥ Space to talk');
+  tray.setToolTip('Huddle · Hold ⌥ to talk');
   const common = { show: false, frame: false, resizable: false, movable: false, skipTaskbar: true, transparent: true, hasShadow: false, alwaysOnTop: true, fullscreenable: false };
   win = new BrowserWindow({ ...common, movable: true, resizable: true, minWidth: 320, minHeight: 380, maxWidth: 720, width: W, height: H, webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true } });
   win.loadFile('index.html');
@@ -1164,7 +1164,6 @@ app.whenReady().then(() => {
     { label: 'Read answers aloud', type: 'checkbox', checked: !!settings.speak, click: (i) => { settings.speak = i.checked; saveSettings(); if (!i.checked) { voice.stopSaying(); talking = false; } } },
     { type: 'separator' }, { label: 'Quit Huddle', click: () => app.quit() }])));
   if (!process.env.HUDDLE_SNAPSHOT && settings.optionKey !== 'off') watchOption();
-  globalShortcut.register('Alt+Space', startVoice);
   for (const m of mailbox.all()) if (m.status === 'held') deliverNow(m); // left over from v0.1
   announce();
   refreshChats(); setInterval(refreshChats, 15000);
@@ -1190,5 +1189,5 @@ function runChatGPT() {
     chatgpt.run(m.id).catch(e => mailbox.update(m.id, { status: 'failed', error: e.message })).finally(() => { chatgptRunning.delete(m.id); refreshChats(); });
   }
 }
-app.on('will-quit', () => { globalShortcut.unregisterAll(); voice.stopSaying(); require('../pipe/history').close().catch(() => {}); /* the hidden ChatGPT tab, if one is open */ });
+app.on('will-quit', () => { voice.stopSaying(); require('../pipe/history').close().catch(() => {}); /* the hidden ChatGPT tab, if one is open */ });
 app.on('window-all-closed', (e) => e.preventDefault());
