@@ -9,7 +9,7 @@ cd pipe && npm install
 claude mcp add --scope user huddle -- node "$PWD/server.js"
 ```
 
-Then in any session: *"ask farza how MIM reaches Muse"*.
+Then in any session: *"ask api how login works"*.
 
 ### Grok (the `grok` CLI / Grok Build)
 
@@ -20,7 +20,7 @@ sh pipe/install-grok.sh ~/my-project # or only one project: writes ~/my-project/
 
 Grok also reads Claude Code's own list (`~/.claude.json`), so if you already ran the `claude mcp add` line above, Grok has Huddle without this step (check: `grok mcp list` or `grok inspect`). The script is for Grok-only setups, and it tells the pipe the caller is Grok.
 
-- **Grok asks others:** in a Grok session, "ask farza …" uses the same `huddle_ask` / `huddle_wait`.
+- **Grok asks others:** in a Grok session, "ask api …" uses the same `huddle_ask` / `huddle_wait`.
 - **Listed:** Grok sessions (`~/.grok/sessions`) sit in the same list, shown as `name (Grok)`; source `grok`.
 - **Others ask Grok:** the deliverer wakes it with `grok -p <message> --resume <id> --output-format json` in its folder (`pipe/grok.js`). Signed out → fails at once with "run `grok login`".
 - Not yet: Huddle can't tell whether a Grok session is open in a terminal, so it resumes it either way; no live steps while Grok works; Grok sessions aren't renamed from Huddle.
@@ -37,7 +37,7 @@ It writes `[mcp_servers.huddle]` in `~/.codex/config.toml` (the app and the CLI 
 
 - **Listed:** sessions from `~/.codex/sessions/<yyyy>/<mm>/<dd>/rollout-…-<id>.jsonl` (older ones are `.jsonl.zst`), named from `~/.codex/session_index.jsonl`, shown as `name (Codex)`; source `codex`. Subagent and review sessions are left out. `auth.json` is never read.
 - **Others ask Codex:** the deliverer wakes it with `codex exec resume <id> - --json --skip-git-repo-check` in its folder, the message on stdin (`pipe/codex.js`). Each command it runs shows as a step. Signed out → fails at once with "run `codex login`".
-- **Codex asks others:** in a Codex session, "ask farza …" uses the same `huddle_ask` / `huddle_wait`. Codex asks you to approve each Huddle tool call.
+- **Codex asks others:** in a Codex session, "ask api …" uses the same `huddle_ask` / `huddle_wait`. Codex asks you to approve each Huddle tool call.
 - **Which `codex`:** the one inside the desktop app (`/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`) when it is there, else `codex` on the PATH. `HUDDLE_CODEX_BIN` overrides.
 - Not yet:
   - A Codex session that Huddle woke can't ask a third session: `codex exec` turns down every tool call that needs approval. Codex has a setting for it (`default_tools_approval_mode = "approve"` under `[mcp_servers.huddle]`); the installer does not set it, because it turns Codex's prompt off for Huddle's tools.
@@ -49,7 +49,7 @@ Test: `node codex-test.js` (fake `codex`, throwaway HOME). With a signed-in Code
 
 ## Start work from Huddle
 
-Say "start a Codex session in bible trivia and fix the round timer" (menu bar, hold ⌥).
+Say "start a Codex session in my-app and fix the login page" (menu bar, hold ⌥).
 
 - **Tool:** "Codex" starts Codex, "Claude" or "Claude Code" starts Claude Code; neither said = Claude Code.
 - **Folder:** matched by meaning against your project folders (`projects.js`): the folders your sessions already worked in, plus git folders in `~/dev`, `~/code`, `~/projects`, `~/src`, `~/repos`, `~/work`, `~/Sites` (`HUDDLE_PROJECT_ROOTS=a:b` replaces these). A folder you named that isn't there, or that fits two: Huddle asks which, and never guesses. No folder said = your home folder.
@@ -119,7 +119,7 @@ Test: `node conversation-test.js` (made-up transcripts for all three tools, thro
 
 One long-lived Claude agent (Claude Agent SDK) that hears everything you say and keeps the thread. For each thing you say it returns one plan, in the shape `brain.js` returns:
 
-- **A question for Huddle** ("what is tempo about, what should I do?"): it answers itself, in words to speak (the "chat" move). The question is never passed on to the session.
+- **A question for Huddle** ("what is billing about, what should I do?"): it answers itself, in words to speak (the "chat" move). The question is never passed on to the session.
 - **An instruction** ("tell it yes"): the usual plan, which Huddle's own code carries out.
 - **It reads, and writes one thing.** `read_session` (`sessions.conversation`), `find_chats` and `read_chat` only read. `plan_goal` and `update_goal` write Huddle's own goal record (below) and nothing else. Every built-in tool is off: it cannot send, wake, start or change anything else.
 - **Small.** It gets the list of sessions and chats in full once, then only rows that changed, and opens a session's conversation only when you ask about it. Claude Code saves nothing of it, so it never shows as a session.
@@ -128,7 +128,7 @@ One long-lived Claude agent (Claude Agent SDK) that hears everything you say and
 - **Woken with nobody speaking** (`happened(lines, …)`): when something happens in a goal, the same agent is told what, reads what it needs, writes the record, and returns words for you ("chat") or nothing ("none"). The caller carries out no other move from a wake-up.
 - It goes wrong or takes over 45 s: the caller gets an error, that agent is let go, and the next thing you say starts a new one, which is given the kept thread and the goals.
 
-`node chief.js "what is tempo about?" "tell it yes"` asks it from a terminal and prints the plans; nothing is carried out.
+`node chief.js "what is billing about?" "tell it yes"` asks it from a terminal and prints the plans; nothing is carried out.
 After pulling this: `cd pipe && npm install`.
 
 Test: `node chief-test.js` (made-up sessions, a stand-in for the SDK).

@@ -15,11 +15,11 @@ A small mascot appears in the menu bar (no Dock icon). Click it to see the list;
 ## Voice (v0.2)
 
 1. Hold **⌥** anywhere. A small wave drops from the menu bar and listens.
-2. Talk: "ask farza how the wake-up test went". The target appears as you speak (→ farza).
+2. Talk: "ask api how the wake-up test went". The target appears as you speak (→ api).
 3. Stop talking. About 1.3 s of silence ends it. No Enter, no Send.
 4. It sends after a 1.6 s beat (a blue bar fills). Click the wave or say "cancel" to stop it.
 5. The answer arrives as a notification **and is read aloud** (Gemini's voice when a key is saved, see below; else the Mac's built-in voice. Turn it off: right-click the menu bar icon). Click the notification to open the full answer.
-6. Reply by just talking again: with no name, it goes to whoever answered last (within 10 min). "Send that to Juno" forwards the last answer.
+6. Reply by just talking again: with no name, it goes to whoever answered last (within 10 min). "Send that to website" forwards the last answer.
 
 ### Faster understanding: streaming to Gemini (on when a Gemini key is saved)
 
@@ -33,7 +33,7 @@ The usual way waits until you stop, then asks Claude what you meant: several sec
 
 ### Exact text (a link, a key, a long brief)
 
-Huddle has no text box. Say "paste this to the agentphone session": Huddle opens that session, and you paste it there.
+Huddle has no text box. Say "paste this to the website session": Huddle opens that session, and you paste it there.
 
 Speech-to-text runs on this Mac (Apple's on-device recognizer) in a tiny helper, `listen/HuddleListen.app`. The first time, macOS asks for Microphone and Speech Recognition permission for "Huddle Listen". Build it once with `sh listen/build.sh`.
 
@@ -118,7 +118,7 @@ See every screen with made-up data, safe while Huddle is running (no tray, keys,
 
 Everything you say goes to one long-lived Claude agent (`pipe/chief.js`) that keeps the thread and can read any session's full conversation.
 
-- **Ask Huddle about a session** ("what is tempo about, what should I do?"): Huddle reads it and answers you itself, aloud. The session never gets your question.
+- **Ask Huddle about a session** ("what is billing about, what should I do?"): Huddle reads it and answers you itself, aloud. The session never gets your question.
 - **Huddle's answer is said, not written.** Only the wave moves while it talks. Missed it? Ask it to say that again. With speech turned off the answer is written instead.
 - **Tell Huddle to do something** ("tell it yes"): it works out the same plan as before and the same code carries it out. The brain itself only reads, and writes its goal record.
 - **Give Huddle a goal** ("make sure these items get closed"): it splits the items into groups and reads the plan back ("3 groups: … One session each, one after the other. Go?"). After your yes it starts a session per group and keeps a record of which session has which group in `~/Huddle/goals`. Ask "where are we?" at any time, also after a restart.
@@ -126,7 +126,7 @@ Everything you say goes to one long-lived Claude agent (`pipe/chief.js`) that ke
 - The brain gave no answer, or chose to say nothing about an answer you have not heard: Huddle says the plain facts itself.
 - A group that stops (asks you, fails, or ends its turn) frees its place, so the next group starts; when you then set the first one going again, two can work at once. `~/Huddle/brain.log` has a line per wake-up (`"woke"`).
 - Test: `goal-test.js` (the real app, a made-up mic, speaker, brain and `claude`; it never takes the keyboard).
-- While it opens a session the panel says "Looking into tempo…".
+- While it opens a session the panel says "Looking into billing…".
 - It goes wrong or takes over 45 s: "Couldn't work that out", and the next thing you say starts a new agent, which is given the last few things said and the open goals. The old step is not asked instead, because it is the one that sent questions to sessions.
 - The brain's package is not installed (`cd pipe && npm install`): the old step is used, as before.
 - Back to the old step: `"brain": "old"` in `~/Huddle/menubar.json`, or start with `HUDDLE_BRAIN=old`.
