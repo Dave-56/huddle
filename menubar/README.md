@@ -17,7 +17,7 @@ A small mascot appears in the menu bar (no Dock icon). Click it to see the list;
 1. Hold **⌥** anywhere. A small wave drops from the menu bar and listens.
 2. Talk: "ask api how the wake-up test went". The target appears as you speak (→ api).
 3. Stop talking. About 1.3 s of silence ends it. No Enter, no Send.
-4. It sends after a 1.6 s beat (a blue bar fills). Click the wave or say "cancel" to stop it.
+4. A message to one session goes at once. Starting a new session, or typing into a browser chat, waits a 1.6 s beat first (a blue bar fills): click the wave or say "cancel" to stop it.
 5. The answer arrives as a notification **and is read aloud** (in Gemini's voice, see below. Turn it off: right-click the menu bar icon). Click the notification to open the full answer.
 6. Reply by just talking again: with no name, it goes to whoever answered last (within 10 min). "Send that to website" forwards the last answer.
 

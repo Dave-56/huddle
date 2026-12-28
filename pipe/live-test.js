@@ -48,7 +48,7 @@ async function baseline() {
     const p = await brain.understand(said, people, {}, []).catch(e => ({ action: 'FAILED: ' + e.message }));
     console.log(`${i + 1}. ${ms(t).padStart(8)}  "${said}"\n             → ${p.action}${p.to ? ' → ' + p.to.name : ''}`);
   }
-  console.log('\nNot counted here: the re-transcribe before it ("Getting every word…") and the 1.6 s countdown after it.');
+  console.log('\nNot counted here: the re-transcribe before it ("Getting every word…").');
 }
 
 // The real path, end to end, minus the mic: the request is spoken into a recording file that GROWS at talking speed (the

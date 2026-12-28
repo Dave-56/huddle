@@ -54,7 +54,7 @@ print(json.dumps({'type': 'result', 'is_error': False, 'result': r, 'session_id'
     ok('spoken request → sent to the session you named', !!m, mailbox.all().map(x => x.to.name));
     ok('the plan came from Gemini: Claude\'s understanding step never ran', !calls().includes('BRAIN'), calls());
     ok('what goes to the session is your request, as Gemini heard it', m && /retry fix/i.test(m.text) && /live/i.test(m.text), m?.text);
-    console.log(`      (whole trip incl. speaking the 3 s request and the 1.6 s send countdown: ${Date.now() - t} ms)`);
+    console.log(`      (whole trip incl. speaking the 3 s request : ${Date.now() - t} ms)`);
     await sleep(2500);
 
     script = { sound: null, quick: 'ask landing page for the new headline' }; // Gemini hears nothing → no usable plan
