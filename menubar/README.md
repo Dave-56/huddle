@@ -167,9 +167,10 @@ The hidden window that plays Huddle's voice (`speaker.html`) can also be the mic
 
 - It gives 16-bit, 16 kHz sound, 0.1 s at a time: what `pipe/live.js` takes.
 - macOS asks for microphone access for Huddle itself, once (run from source: for "Electron" or the terminal). Refused → the reason comes back in words.
-- Read in Chromium's source for Electron 33 (Chromium 130): all sound the app plays to the output device is the echo canceller's reference, on by default on macOS. **Not yet measured on a real speaker.**
+- Read in Chromium's source for Electron 33 (Chromium 130): all sound the app plays to the output device is the echo canceller's reference, on by default on macOS.
+- **Measured 12-28 on the laptop's speakers: it did not work.** With the line played the way Huddle plays today (Web Audio straight out), echo cancelling took out only 3.9 dB of Huddle's voice. The mic still hears Huddle.
 - Test: `npx electron ears-test.js --user-data-dir=$(mktemp -d)` (Chromium's made-up mic: no real mic, no sound, no question from macOS, never takes the keyboard).
-- The real-sound check: `npx electron aec-check.js --play`. It plays one Huddle line twice (about 15 s) and prints how loud the mic heard it with echo cancelling off and on. Nothing recorded is kept. Without `--play` it only says what it would do.
+- The real-sound check: `npx electron aec-check.js --play`. It plays one short Huddle line six times (about 45 s): mic raw, then echo cancelling with the line played three ways (straight out, by an audio element, as a call's far side), then two of those with Chromium's older echo canceller. It prints how much of Huddle's voice each way takes out. Nothing the mic picks up is kept. Without `--play` it only says what it would do.
 
 ## Context from your ChatGPT chats
 

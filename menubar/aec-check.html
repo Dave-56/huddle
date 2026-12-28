@@ -1,0 +1,46 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Huddle echo check</title>
+<!-- Used only by aec-check.js. Plays one line in a given way while the mic listens, and says how loud the mic heard it. -->
+<script>
+const WORKLET = `registerProcessor('level', class extends AudioWorkletProcessor {
+  process(inputs) { const ch = inputs[0] && inputs[0][0]; if (ch) { let s = 0; for (let i = 0; i < ch.length; i++) s += ch[i] * ch[i]; this.port.postMessage([s, ch.length]); } return true; }
+});`;
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const db = (a) => { let s = 0, n = 0; for (const [x, k] of a) { s += x; n += k; } return n && s ? 10 * Math.log10(s / n) : -100; };
+// route: 'direct' (Web Audio straight out, as speaker.html plays today) | 'element' (through an <audio> element) |
+//        'call' (through a WebRTC connection to this same page, the way a call's far side is played)
+async function run({ b64, route, ec }) {
+  const raw = Uint8Array.from(atob(b64), c => c.charCodeAt(0)), view = new DataView(raw.buffer), n = raw.length >> 1;
+  const ctx = new AudioContext({ sampleRate: route === 'direct' ? 24000 : 48000 });
+  const buf = ctx.createBuffer(1, n, 24000), ch = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) ch[i] = view.getInt16(i * 2, true) / 32768;
+  let out = ctx.destination, pcs = [], el = null;
+  if (route !== 'direct') {
+    const dest = ctx.createMediaStreamDestination(); out = dest; let stream = dest.stream;
+    if (route === 'call') {
+      const a = new RTCPeerConnection(), b = new RTCPeerConnection(); pcs = [a, b];
+      a.onicecandidate = (e) => e.candidate && b.addIceCandidate(e.candidate); b.onicecandidate = (e) => e.candidate && a.addIceCandidate(e.candidate);
+      const far = new Promise((r) => { b.ontrack = (e) => r(e.streams[0] || new MediaStream([e.track])); });
+      a.addTrack(stream.getAudioTracks()[0], stream);
+      await a.setLocalDescription(await a.createOffer()); await b.setRemoteDescription(a.localDescription);
+      await b.setLocalDescription(await b.createAnswer()); await a.setRemoteDescription(b.localDescription);
+      stream = await far;
+    }
+    el = new Audio(); el.srcObject = stream; await el.play();
+  }
+  const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: ec, noiseSuppression: false, autoGainControl: false, channelCount: 1 } }); // nothing but echo cancelling differs, so the two numbers compare
+  const mctx = new AudioContext();
+  await mctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' })));
+  const node = new AudioWorkletNode(mctx, 'level', { numberOfInputs: 1, numberOfOutputs: 0 });
+  let got = []; node.port.onmessage = (e) => got.push(e.data);
+  mctx.createMediaStreamSource(mic).connect(node);
+  await sleep(800); got = []; await sleep(1200); const room = db(got);
+  const src = ctx.createBufferSource(); src.buffer = buf; src.connect(out);
+  got = []; await new Promise((r) => { src.onended = r; src.start(); }); await sleep(250);
+  const all = got.slice(), during = db(all), late = db(all.slice(all.length >> 1));
+  const on = mic.getAudioTracks()[0].getSettings().echoCancellation;
+  for (const t of mic.getTracks()) t.stop(); for (const p of pcs) p.close(); if (el) { el.pause(); el.srcObject = null; } await mctx.close(); await ctx.close();
+  return { room, during, late, on };
+}
+</script>
