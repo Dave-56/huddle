@@ -13,7 +13,26 @@ const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 
 async function renderTeam() { team = await api.team(); renderList(); }
 
 let chats = [];
-async function renderElsewhere() { chats = await api.elsewhere(); setup = await api.setup().catch(() => null); link = await api.link().catch(() => null); renderList(); }
+async function renderElsewhere() { chats = await api.elsewhere(); setup = await api.setup().catch(() => null); voice = await api.voice().catch(() => null); link = await api.link().catch(() => null); renderList(); }
+// The voice line. With your own key there is nothing to show. With Huddle's own voice: how much of the month is used.
+// Used up or out of reach: it moves to the top and opens, with what you can do.
+let voice = null, voiceOpen = false, voiceNote = '';
+const mins = (s) => Math.floor((s || 0) / 60);
+function voiceLine() {
+  const v = voice; if (!v || v.own || (!v.why && !v.known)) return { top: '', foot: '' }; // not heard from the service yet: say nothing either way
+  const out = v.why === 'used_up', down = v.why === 'offline', off = v.why === 'off';
+  const label = out ? `${v.plan === 'plus' ? 'This month’s voice' : 'This month’s free voice'} is used up` : down ? 'Can’t reach Huddle’s voice' : off ? 'Huddle has no voice yet' : `Voice · ${mins(v.used)} of ${mins(v.limit)} min this month`;
+  const open = out || off || voiceOpen;
+  const acts = open ? `<div class="vacts">${v.plan !== 'plus' && !off && !down ? '<button class="vbtn" id="vUp" title="120 minutes of voice a month">Upgrade · $12 a month</button>' : ''}<button class="vbtn" id="vKey" title="Copy your Gemini key, then click here. No limit from Huddle; you pay Google.">Use the key I copied</button><button class="vlink" id="vGet">Get a key</button></div>${voiceNote ? `<div class="vnote">${esc(voiceNote)}</div>` : ''}` : '';
+  const html = `<div class="voice${out || down || off ? ' stop' : ''}"><button class="older" id="vHead">${label}<span>${out || off ? '' : open ? '⌄' : '›'}</span></button>${acts}</div>`;
+  return out || down || off ? { top: html, foot: '' } : { top: '', foot: html };
+}
+function wireVoice() {
+  if ($('vHead')) $('vHead').onclick = () => { voiceOpen = !voiceOpen; voiceNote = ''; renderList(); };
+  if ($('vGet')) $('vGet').onclick = () => api.voiceGetKey();
+  if ($('vKey')) $('vKey').onclick = async () => { voiceNote = 'Checking the key…'; renderList(); const r = await api.voiceKey(); voiceNote = r.ok ? '' : r.why; voice = await api.voice().catch(() => voice); renderList(); };
+  if ($('vUp')) $('vUp').onclick = async () => { voiceNote = 'Opening the payment page…'; renderList(); const r = await api.voiceUpgrade(); voiceNote = r.ok ? 'Pay in your browser, then come back here.' : r.why; renderList(); };
+}
 // Setup left undone in onboarding (browser chats skipped, hold-⌥ not allowed, or the window closed part-way): one line that opens it again.
 let setup = null;
 const setupLine = () => { const todo = setup && (setup.started ? ['finish the tour'] : [setup.chats && 'browser chats', setup.voice && 'hold ⌥ to talk'].filter(Boolean)); return todo && todo.length ? `<button class="older" id="setup" title="Open Huddle’s setup screens">Set up: ${todo.join(', ')}<span>›</span></button>` : ''; };
@@ -97,6 +116,7 @@ function renderList() {
   // Nothing in flight and nothing finished today: the team is the list (not folded away under Others).
   $('list').innerHTML = !busy && others.length ? sec('YOUR TEAM', others.slice(0, 40)) : sec('NEEDS YOU', by('needs')) + sec('WORKING', by('working')) + fold('done', 'Done', by('done'), showDone) + fold('older', 'Others', others, showAll)
     || `<div class="empty">${tile('huddle', 44)}<b>No sessions found yet</b><span>Open a Claude Code session, or a ChatGPT or Claude chat in Comet or Chrome. It shows up here.</span></div>`;
+  { const v = voiceLine(); $('list').insertAdjacentHTML('afterbegin', v.top); $('list').insertAdjacentHTML('beforeend', v.foot); wireVoice(); }
   $('list').insertAdjacentHTML('afterbegin', linkLine());
   if ($('linkRetry')) $('linkRetry').onclick = async () => { $('linkRetry').disabled = true; link = await api.linkRetry().catch(() => link); renderList(); };
   $('list').insertAdjacentHTML('beforeend', setupLine());
@@ -178,6 +198,7 @@ const first = (n) => String(n || '').split(' ')[0];
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (!$('detail').hidden) closeDetail(); else api.hide(); } });
 api.on('shown', async (focusId) => { await Promise.all([renderTeam(), renderElsewhere(), renderActivity()]); if (focusId) openDetail(focusId); else if (!$('detail').hidden) closeDetail(); });
 api.on('tick', () => { renderTeam(); renderActivity(); });
+api.on('voice', async () => { voice = await api.voice().catch(() => voice); renderList(); });
 renderTeam(); renderElsewhere(); renderActivity();
 $('grip').ondblclick = () => api.resetPosition();
 api.on('link', (say) => { link = say; renderList(); });

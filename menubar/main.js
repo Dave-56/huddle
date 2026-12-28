@@ -25,6 +25,8 @@ const cleanup = require('../pipe/cleanup');
 const closed = require('./closed');
 const goals = require('../pipe/goals');
 const live = require('../pipe/live');
+const cloud = require('../pipe/cloud');
+const geminiKey = require('../pipe/key');
 const elsewhere = require('../pipe/elsewhere');
 
 process.env.PATH = [path.join(os.homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH].join(':');
@@ -494,13 +496,27 @@ function tickWork() {
 // ---- voice: hold ⌥, talk, let go; it sends after a short beat ----
 let listening = null, pendingSend = null;
 const toBubble = (ev) => (ev.t !== 'level' && console.log('bubble', JSON.stringify(ev)), bubble) && bubble && !bubble.isDestroyed() && bubble.webContents.send('voice', ev); // pasted text is never logged
+// The voice, for the list: whose it is, how much of the month is used, and why it is not there when it is not.
+const voiceState = () => { const c = cloud.state(); return { own: !!live.key(), plan: c.plan, used: c.used, limit: c.limit, why: live.key() ? null : c.why, known: c.known }; };
+// Said on screen when there is no voice. What to do about it is in the list (the Voice line).
+function showNoVoice() {
+  const v = voiceState();
+  const [status, hint] = v.own ? ["Gemini didn't answer", 'Try again in a moment.']
+    : v.why === 'used_up' ? [v.plan === 'plus' ? "This month's voice is used up" : "This month's free voice is used up", 'Click the Huddle icon to keep going.']
+    : v.why === 'off' ? ['Huddle has no voice yet', 'Click the Huddle icon to add your Gemini key.']
+    : ["Can't reach Huddle's voice", 'Check your connection, then try again.'];
+  talking = false; toBubble({ t: 'state', status, mode: 'err', hint });
+  const p = under(BW, BH); bubble.setBounds({ x: p.x, y: p.y, width: BW, height: bubbleH }, false); bubble.showInactive();
+  if (win?.isVisible()) win.webContents.send('voice');
+  hideBubble(6000);
+}
 function hideBubble(ms = 0) { const e = shown; setTimeout(() => { if (e !== shown || talking) return; if (bubble && !listening && !pendingSend) bubble.hide(); placePills(); }, ms); }
 function ctx() { return last && Date.now() - last.at < 10 * 60000 ? last : null; }
 
 // The streaming way to understand you (pipe/live.js): Gemini hears you as you speak and has the plan about half a second
 // after you stop. On whenever a Gemini key is saved; "live": "off" in ~/Huddle/menubar.json (or HUDDLE_LIVE=off) turns it off. The key is
 // in the Keychain (node pipe/key.js saves it). Anything goes wrong → the usual way (better transcript, then Claude), same request.
-const liveOn = () => (process.env.HUDDLE_LIVE || settings.live || 'gemini') === 'gemini' && !!live.key(); // on whenever a Gemini key is saved; "live": "off" turns it off
+const liveOn = () => (process.env.HUDDLE_LIVE || settings.live || 'gemini') === 'gemini' && live.can(); // on whenever there is a voice: your own key or Huddle's own; "live": "off" turns it off
 async function finishLive(lv, ev) {
   const my = routing;
   toBubble({ t: 'state', status: 'Understanding…', mode: 'live', hint: '' });
@@ -595,6 +611,7 @@ voice.cutIn({
 function startVoice(opts = {}) {
   folded = false;
   voice.stopSaying(); talking = false; shown++; if (decision) decision.at = Date.now();
+  if (!live.key()) { cloud.fill(); if (!live.can()) { trace('mic not opened', { why: 'no voice: ' + cloud.state().why }); return showNoVoice(); } } // no voice = Huddle does not listen: never the Mac's own voice
   if (opts.hold && (listening || pendingSend)) return trace('mic not opened', { why: listening ? 'the mic is already open' : 'a message is about to send', ...micState() });
   trace('mic opening', { by: opts.hold ? 'key' : opts.follow ? 'follow-up' : 'other', ...micState() });
   if (pendingSend) return cancelVoice('you started talking again before it sent');
@@ -1004,6 +1021,9 @@ function doForward(from, to, note) {
 // Off: "streamVoice": "off" in ~/Huddle/menubar.json; then the whole answer is fetched first, as before.
 let soundWin = null;
 function startSpeaker() {
+  voice.onNoVoice(() => { trace('nothing said', { why: 'no voice: ' + (live.key() ? 'Gemini did not answer' : cloud.state().why) }); showNoVoice(); });
+  cloud.onChange(() => { if (win?.isVisible()) win.webContents.send('voice'); });
+  if (!live.key()) cloud.fill(); // Huddle's own voice: have a pass ready for the first press
   voice.onFirst((o) => trace('speech started', o)); // how long from "say this" to the first sound, and which way it was played
   if (settings.streamVoice === 'off') return;
   soundWin = new BrowserWindow({ show: false, width: 200, height: 100, skipTaskbar: true, focusable: false, webPreferences: { preload: path.join(__dirname, 'speaker-preload.js'), contextIsolation: true, autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false } });
@@ -1082,6 +1102,11 @@ ipcMain.handle('team', () => {
 ipcMain.handle('activity', () => mailbox.all().filter(m => !m.team).slice(0, 80));
 ipcMain.handle('elsewhere', () => settings.chats === 'off' ? [] : elsewhere.list().catch(() => []));
 ipcMain.handle('seen', (_e, id) => { mailbox.update(id, { seen: true }); announce(); });
+ipcMain.handle('voice', () => { if (!live.key() && cloud.state().why) cloud.fill(); return voiceState(); }); // opening the list checks again: you may just have paid
+// "Use the key I copied": the key is read from the clipboard, checked with Google and saved in the Keychain. Never shown or logged.
+ipcMain.handle('voice-key', async () => { const r = await geminiKey.use(clipboard.readText()); if (r.ok) { live.forget(); clipboard.clear(); } return r; });
+ipcMain.handle('voice-get-key', () => shell.openExternal(geminiKey.WHERE));
+ipcMain.handle('voice-upgrade', async () => { try { shell.openExternal(await cloud.checkout()); return { ok: true }; } catch (e) { return { ok: false, why: e.message }; } });
 ipcMain.handle('hide', () => win.hide());
 ipcMain.handle('reset-position', () => { delete settings.panel; saveSettings(); const p = under(W, H); win.setBounds({ x: p.x, y: p.y, width: W, height: H }, true); });
 ipcMain.handle('voice-cancel', () => cancelVoice());

@@ -42,15 +42,13 @@ Optional, only for browser chats: in Chrome, View → Developer → **Allow Java
 
 Because this build isn't Developer ID signed, macOS treats every new version as a new app: after an update you'll be asked for these again.
 
-## 4. Add a Gemini key (Huddle's voice)
+## 4. Voice
 
-Huddle hears you and speaks through Google's Gemini Live, and for that it needs a Google Gemini key. The audio of what you say goes to Google. Make a key at https://aistudio.google.com/apikey, then run this in Terminal and paste the key when asked (it goes only into your Mac's Keychain):
+Huddle hears you and speaks through Google's Gemini Live. It works as soon as you open it: no key, no sign-up, 20 minutes of voice a month free. The audio of what you say goes straight from your Mac to Google.
 
-```sh
-ELECTRON_RUN_AS_NODE=1 /Applications/Huddle.app/Contents/MacOS/Huddle /Applications/Huddle.app/Contents/Resources/pipe/key.js
-```
+When the month's voice is used up, Huddle stops and says so. Click the Huddle icon: the list then shows **Upgrade** (120 minutes a month) and **Use the key I copied**.
 
-Quit Huddle and open it again.
+**Your own Gemini key (no limit from Huddle; you pay Google):** make a key at https://aistudio.google.com/apikey, copy it, click the Huddle icon → the Voice line → **Use the key I copied**. It goes only into your Mac's Keychain. No Terminal.
 
 ## Where things are
 

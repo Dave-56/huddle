@@ -18,14 +18,14 @@ A small mascot appears in the menu bar (no Dock icon). Click it to see the list;
 2. Talk: "ask api how the wake-up test went". The target appears as you speak (→ api).
 3. Stop talking. About 1.3 s of silence ends it. No Enter, no Send.
 4. It sends after a 1.6 s beat (a blue bar fills). Click the wave or say "cancel" to stop it.
-5. The answer arrives as a notification **and is read aloud** (in Gemini's voice, which needs a saved key, see below. Turn it off: right-click the menu bar icon). Click the notification to open the full answer.
+5. The answer arrives as a notification **and is read aloud** (in Gemini's voice, see below. Turn it off: right-click the menu bar icon). Click the notification to open the full answer.
 6. Reply by just talking again: with no name, it goes to whoever answered last (within 10 min). "Send that to website" forwards the last answer.
 
-### Faster understanding: streaming to Gemini (on when a Gemini key is saved)
+### Faster understanding: streaming to Gemini
 
 The usual way waits until you stop, then asks Claude what you meant: several seconds. The streaming way sends the sound to Gemini's Live API **while you speak**; about 0.6 s after you stop it returns what it heard and the plan (who it is for, what to send) in one step. Measured 2026-12-22: 0.56 to 0.72 s after you stop, against 2.3 to 2.9 s for Claude's step alone.
 
-- It is on whenever a Gemini key is saved (`npm run key`: it asks for the key from https://aistudio.google.com/apikey and puts it in the Keychain). Turn it off: add `"live": "off"` to `~/Huddle/menubar.json` and restart Huddle (or start it with `HUDDLE_LIVE=off`). No key: the usual way, as before.
+- It is on whenever there is a Gemini voice: Huddle's own, or your own key (`npm run key`, or **Use the key I copied** in the list). Turn it off: add `"live": "off"` to `~/Huddle/menubar.json` and restart Huddle (or start it with `HUDDLE_LIVE=off`). No key: the usual way, as before.
 - What leaves the Mac for Google while it is on: the audio of each request, plus the same list Claude gets today (session names, what each was last asked and said, open chats, project folder names).
 - If Gemini gives no plan within 3 s (no connection, no key, nothing heard), the same request goes the usual way. The log shows `live {"ms":…,"heard":…}` for each request, or `live {"plan":null…}` on a fallback.
 - How: the mic helper already saves the recording as you speak; `pipe/caf.js` follows that growing file, `pipe/live.js` streams it over one WebSocket (`pipe/wsclient.js`) opened when you start talking and closed when the plan is back. Gemini's own spoken reply is never played.
@@ -130,7 +130,7 @@ Everything you say goes to one long-lived Claude agent (`pipe/chief.js`) that ke
 - It goes wrong or takes over 45 s: "Couldn't work that out", and the next thing you say starts a new agent, which is given the last few things said and the open goals. The old step is not asked instead, because it is the one that sent questions to sessions.
 - The brain's package is not installed (`cd pipe && npm install`): the old step is used, as before.
 - Back to the old step: `"brain": "old"` in `~/Huddle/menubar.json`, or start with `HUDDLE_BRAIN=old`.
-- The streaming way (Gemini, on when a key is saved) still makes its own plan; the brain is told what was said.
+- The streaming way (Gemini) still makes its own plan; the brain is told what was said.
 - One Claude call at a time: the map's refresh and the brain wait for each other.
 - `~/Huddle/brain.log` gets one line per thing you said: what the brain made of it, which sessions it opened, how long it took. It stays on this Mac.
 
@@ -155,7 +155,6 @@ Test: `follow-test.js` (the real app, a made-up mic, speaker and brain; it never
 While Huddle speaks, just start talking. It stops and listens; when you stop, your words go to the brain like anything you say. No key. Holding ⌥ still cuts it off too.
 
 - How: while Gemini reads a line, the mic is open and its sound goes to that same connection (`pipe/live.js` speak). Gemini says when you start talking (about 0.3 s in, measured with a spoken clip) and hands over your words when you stop.
-- Needs Gemini as the voice. With the Mac's own voice there is no cutting in.
 - **On speakers the mic can hear Huddle itself.** Huddle notices (the "words" are the start of its own line), says the line again, and leaves cutting in off until it is restarted. `~/Huddle/huddle.log` then has `cut in off`. With headphones this does not happen.
 - Off: `"cutIn": "off"` in `~/Huddle/menubar.json`.
 - `~/Huddle/huddle.log`: `cut in`, `cut in heard` (ms, characters), `cut in dropped`.
@@ -193,7 +192,8 @@ With a Gemini key saved, Gemini Live is Huddle's ears: it hears you as you speak
 With a Gemini key saved, one service does both ends: Gemini hears you and Gemini says Huddle's answers. The brain decides everything in between. There is no other voice service in Huddle (ElevenLabs was removed 12-23).
 
 - Each line Huddle speaks is sent to Gemini as text to read exactly as written. Its sound plays as it arrives, through a window that is never shown (`speaker.html`).
-- If Gemini cannot say a line (no key, offline, out of quota) the Mac's own voice says it. If Gemini cannot hear, the Mac's own hearing is used. Neither needs a service.
+- Huddle never speaks in the Mac's built-in voice. No voice to be had (Huddle's own voice used up for the month and no key of your own, or Gemini out of reach) → it does not listen or speak, says so on screen, and the Voice line in the list shows what to do.
+- With no Gemini key of your own, Huddle uses its own voice: short-lived single-use passes from the voice service (`pipe/cloud.js` on this Mac, `cloud/server.js` for the service). A pass is fetched ahead while you are talking, so ⌥ does not wait for one. `HUDDLE_VOICE_URL` points at another service; empty switches it off.
 - Hearing and voice share one Gemini quota.
 - `~/Huddle/huddle.log` has `speech started` with the wait in ms and which voice said it.
 - Checked with real calls 12-23: each line is sent marked as text to read; it was said word for word 15 of 15 times (a bare line was reworded 1 of 8). First sound 0.7 to 1.0 s after Huddle asks, which includes opening the line.

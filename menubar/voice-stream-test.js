@@ -1,5 +1,5 @@
-// Huddle's voice: Gemini Live says each line and its sound plays as it arrives; when Gemini cannot, the Mac's own voice
-// says it. A made-up Gemini, a made-up player and a made-up Mac voice: no sound, no network.   node menubar/voice-stream-test.js
+// Huddle's voice: Gemini Live says each line and its sound plays as it arrives; when Gemini cannot, nothing
+// is said and the app is told. A made-up Gemini, a made-up player and a made-up Mac voice: no sound, no network.   node menubar/voice-stream-test.js
 const cp = require('node:child_process');
 const mac = []; let macEnd = null;
 cp.execFile = (cmd, args, cb) => { if (cmd === 'say') { mac.push(args[args.length - 1]); macEnd = cb; return { kill() { const f = macEnd; macEnd = null; f && f(); } }; } throw new Error('unexpected ' + cmd); };
@@ -42,20 +42,22 @@ const quiet = async (fn) => { const e = console.error; console.error = () => {};
   a = 0; b = 0; voice.say('First.', { done: () => a++ }); await sleep(120); voice.say('Second.', { done: () => b++ }); await sleep(150); pendingEnd?.(); pendingEnd = null; await sleep(5);
   ok('…also when the old one had all its sound and was still playing', a === 0 && b === 1, { a, b });
 
-  // 4. Gemini cannot say it: the Mac's own voice does, and nothing else is tried
-  for (const [why, set] of [['out of quota', () => { gem.fail = 'closed 1011 You exceeded your current quota'; }], ['no Gemini key saved', () => { gem.fail = null; gem.on = false; }]]) {
-    set(); mac.length = 0; log.length = 0; firsts.length = 0; done = 0;
-    await quiet(async () => { voice.say('Still said.', { done: () => done++ }); await sleep(70); });
-    ok(`${why}: the Mac's own voice says the same line; Huddle is not silent`, mac.join() === 'Still said.' && !log.includes('start') && firsts[0]?.how === 'the Mac voice', { mac, log, firsts });
-    ok('…and it ends when the Mac voice is done', done === 0 && (macEnd(), done === 1), done);
+  // 4. Gemini cannot say it: NOTHING is said. Never the Mac's own voice. The app is told, so it can say what to do.
+  let told = 0; voice.onNoVoice(() => told++);
+  for (const [why, set] of [['out of quota', () => { gem.fail = 'closed 1011 You exceeded your current quota'; }], ['no voice to be had (no key, and Huddle\'s own is used up)', () => { gem.fail = null; gem.on = false; }]]) {
+    set(); mac.length = 0; log.length = 0; firsts.length = 0; done = 0; told = 0;
+    await quiet(async () => { voice.say('Not said.', { done: () => done++ }); await sleep(70); });
+    ok(`${why}: nothing is said, and the Mac's built-in voice is never used`, mac.length === 0 && !log.includes('start') && firsts.length === 0, { mac, log, firsts });
+    ok('…the app is told once, and the speech ends so Huddle is not left waiting', told === 1 && done === 1, { told, done });
   }
   gem.on = true;
 
-  // 5. no player (it could not start): the Mac's own voice
-  voice.usePlayer(null); mac.length = 0; gem.lines.length = 0;
+  // 5. no player (it could not start): the same
+  voice.usePlayer(null); mac.length = 0; gem.lines.length = 0; told = 0;
   voice.say('No player.', {}); await sleep(30);
-  ok('no sound player: the Mac voice says it, Gemini is not asked', mac.join() === 'No player.' && gem.lines.length === 0, { mac, lines: gem.lines });
-  ok('there is no other voice service left in the file', !/elevenlabs|xi-api-key/i.test(require('node:fs').readFileSync(require.resolve('./voice'), 'utf8')));
+  ok('no sound player: nothing is said, the app is told, the Mac voice is not used', mac.length === 0 && told === 1 && gem.lines.length === 0, { mac, told });
+  const src = require('node:fs').readFileSync(require.resolve('./voice'), 'utf8');
+  ok('there is no other voice in the file: not ElevenLabs, not the Mac\'s `say`', !/elevenlabs|xi-api-key/i.test(src) && !/execFile\('say'/.test(src));
 
   console.log(fails ? `\n${fails} of ${n} FAILED` : `\n${n} checks passed`);
   process.exit(fails ? 1 : 0);

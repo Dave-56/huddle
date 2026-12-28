@@ -14,14 +14,27 @@ const { connect } = require('./wsclient');
 
 const MODEL = process.env.HUDDLE_LIVE_MODEL || 'gemini-live-1';
 const URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
+const PASS_URL = URL + 'Constrained'; // where a short-lived pass is accepted in place of a key
 // The key lives in the Keychain as `gemini-api-key` (save it with `node pipe/key.js`); never in a file, never logged.
 let cached;
 function key() {
   if (cached !== undefined) return cached;
   cached = process.env.GEMINI_API_KEY || null;
+  if (process.env.HUDDLE_NO_KEYCHAIN) return cached; // tests: never read the real key
   for (const name of ['gemini-api-key', 'gemini']) if (!cached) try { cached = execFileSync('security', ['find-generic-password', '-s', name, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null; } catch {}
   return cached;
 }
+// How Huddle reaches Gemini. Your own key if one is saved; else Huddle's own voice, by a short-lived pass (pipe/cloud.js).
+// → { url, mine }  mine = your own key, so nothing is counted.  null = there is no voice to be had right now.
+let cloud = require('./cloud');
+async function door() {
+  const k = key(); if (k) return { url: `${URL}?key=${encodeURIComponent(k)}`, mine: true };
+  const pass = await cloud.take();
+  return pass ? { url: `${PASS_URL}?access_token=${encodeURIComponent(pass)}`, mine: false } : null;
+}
+// Is there a voice to be had: your own key, or Huddle's own (not switched off, month not used up). With neither, Huddle
+// does not listen or speak.
+const can = () => !!key() || cloud.hope();
 
 const S = 'STRING', N = 'INTEGER';
 // The same plan brain.understand returns, as a function Gemini calls. `heard` = its own transcript of the request.
@@ -51,13 +64,13 @@ const hear = ({ names = [], timeout = 1500, log = () => {}, dial } = {}) => star
 // → { feed(pcm: Int16LE 16 kHz Buffer), stop() → Promise<plan | null>, cancel() }   plan = brain's plan + { heard, ms }
 // stop() never throws: null means "use the usual way" (no key, no connection, no answer in time).
 function start({ who, now = {}, projects = [], timeout = 3000, log = () => {}, ears = null, dial = connect }) { // dial: a test's stand-in for the socket
-  const k = key();
-  if (!k) { log('no Gemini key in the Keychain (save one with: node pipe/key.js)'); return { feed() {}, stop: async () => null, cancel() {} }; }
-  let ws = null, ready = false, dead = null, sent = 0, plan = null, stoppedAt = 0, waiting = null, wrote = '';
+  if (!can()) { log('no voice: no Gemini key of your own and no pass for Huddle\'s'); return { feed() {}, stop: async () => null, cancel() {} }; }
+  let ws = null, ready = false, dead = null, sent = 0, plan = null, stoppedAt = 0, waiting = null, wrote = '', mine = true, counted = false;
+  const count = () => { if (!mine && !counted && ws) { counted = true; cloud.used(sent / 32000); } }; // Huddle's own voice: the seconds you spoke
   const queue = [], t0 = Date.now();
   const send = (o) => ws.send(JSON.stringify(o));
   const audio = (pcm) => { send({ realtimeInput: { audio: { data: pcm.toString('base64'), mimeType: 'audio/pcm;rate=16000' } } }); sent += pcm.length; };
-  const done = (p) => { if (waiting) { const w = waiting; waiting = null; clearTimeout(w.timer); w.resolve(p); } try { ws?.close(); } catch {} };
+  const done = (p) => { if (waiting) { const w = waiting; waiting = null; clearTimeout(w.timer); w.resolve(p); } count(); try { ws?.close(); } catch {} };
   const setup = { setup: {
     model: `models/${MODEL}`,
     generationConfig: { responseModalities: ['AUDIO'] }, // the Live models only answer in audio; the plan comes as a function call and the socket closes before any speech matters
@@ -66,7 +79,7 @@ function start({ who, now = {}, projects = [], timeout = 3000, log = () => {}, e
     systemInstruction: ears ? { parts: [{ text: `You are the ears of a voice assistant. The user SPEAKS; you hear it. Do not talk and do not answer. As soon as they stop, call the function "heard" exactly once with exactly what they said, word for word. Names they may say, spelled the way to write them:\n${ears.join('\n')}` }] } : { parts: [{ text: `${brain.instructions(who, now, projects)}\n\nThe user SPEAKS the request; you hear it. Do not talk and do not answer the request yourself. As soon as they stop, call the function "plan" exactly once. Use 0 where a number does not apply. Never guess between two equally likely choices: confident=false and ask in "question".` }] },
     tools: [{ functionDeclarations: [ears ? HEARD : PLAN] }],
   } };
-  dial(`${URL}?key=${encodeURIComponent(k)}`).then((sock) => {
+  door().then((d) => { if (!d) throw new Error('no voice to be had'); mine = d.mine; return dial(d.url); }).then((sock) => {
     ws = sock;
     ws.onclose = (code, reason) => { if (!plan) { dead = `closed ${code} ${String(reason).slice(0, 160)}`; log(dead); done(null); } };
     ws.onmessage = (text) => {
@@ -123,14 +136,15 @@ const VOICE = 'You are a text-to-speech voice. Each message holds one line betwe
 const asLine = (text) => `Read this line aloud exactly:\n"""${String(text).replace(/"""/g, '"')}"""`;
 const CUT_MS = 25000; // you cut in and Gemini never said you stopped: give up after this long
 function speak(text, { onAudio = () => {}, onEnd = () => {}, onCutIn = null, onHeard = () => {}, timeout = 5000, dial = connect, log = () => {} } = {}) {
-  const k = key(); let ws = null, ready = false, over = false, told = false, cut = false, got = 0, timer = null, wrote = '';
+  let ws = null, ready = false, over = false, told = false, cut = false, got = 0, timer = null, wrote = '', mine = true, heardBytes = 0;
   const tell = (err) => { if (told) return; told = true; clearTimeout(timer); onEnd(err || null); };
-  const end = (err) => { if (over) return; over = true; clearTimeout(timer); try { ws?.close(); } catch {} if (err) log(`voice: ${err.message}`); if (cut) return onHeard(wrote.trim()); tell(err); };
+  const count = () => { if (!mine && ws) cloud.used(got / 48000 + heardBytes / 32000); }; // Huddle's own voice: the seconds it spoke, and heard you over it
+  const end = (err) => { if (over) return; over = true; clearTimeout(timer); count(); try { ws?.close(); } catch {} if (err) log(`voice: ${err.message}`); if (cut) return onHeard(wrote.trim()); tell(err); };
   const said = () => (onCutIn ? tell(null) : end(null)); // all of it is here: with cutting in, the connection stays to hear you while it plays
-  if (!k) { setTimeout(() => end(new Error('no Gemini key')), 0); return { stop() { over = true; }, hear() {} }; }
+  if (!can()) { setTimeout(() => end(new Error('no voice')), 0); return { stop() { over = true; }, hear() {} }; }
   const t0 = Date.now(), quiet = () => { clearTimeout(timer); timer = setTimeout(() => (got ? said() : end(new Error(`no sound in ${timeout} ms`))), timeout); }; // sound stopped coming: what came was said
   quiet();
-  dial(`${URL}?key=${encodeURIComponent(k)}`).then((sock) => {
+  door().then((d) => { if (!d) throw new Error('no voice'); mine = d.mine; return dial(d.url); }).then((sock) => {
     if (over) return sock.close();
     ws = sock;
     ws.onclose = (code, reason) => end(got ? null : new Error(`closed ${code} ${String(reason).slice(0, 160)}`));
@@ -152,8 +166,8 @@ function speak(text, { onAudio = () => {}, onEnd = () => {}, onCutIn = null, onH
     ws.send(JSON.stringify({ setup: { model: `models/${MODEL}`, generationConfig: { responseModalities: ['AUDIO'] }, ...(onCutIn && { inputAudioTranscription: {} }), systemInstruction: { parts: [{ text: VOICE }] } } }));
   }).catch((e) => end(new Error(`couldn't connect: ${e.message}`)));
   return {
-    stop() { if (over) return; over = true; clearTimeout(timer); try { ws?.close(); } catch {} },
-    hear(pcm) { if (over || !ready || !pcm?.length) return; ws.send(JSON.stringify({ realtimeInput: { audio: { data: pcm.toString('base64'), mimeType: 'audio/pcm;rate=16000' } } })); },
+    stop() { if (over) return; over = true; clearTimeout(timer); count(); try { ws?.close(); } catch {} },
+    hear(pcm) { if (over || !ready || !pcm?.length) return; heardBytes += pcm.length; ws.send(JSON.stringify({ realtimeInput: { audio: { data: pcm.toString('base64'), mimeType: 'audio/pcm;rate=16000' } } })); },
   };
 }
 
@@ -165,4 +179,4 @@ function echo(line, heard) {
   return h.length > 0 && h.every(w => start.includes(w));
 }
 
-module.exports = { start, hear, speak, echo, key, MODEL };
+module.exports = { start, hear, speak, echo, key, can, MODEL, forget: () => { cached = undefined; } /* a key was just saved or removed */, cloudIs: (c) => { cloud = c; } /* tests */ };

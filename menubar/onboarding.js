@@ -102,8 +102,8 @@ function probeListen(timeout = 120000) {
   });
 }
 const keysState = () => !fs.existsSync(KEYS) ? 'missing' : !d.keys.started ? 'unknown' : d.keys.access === true ? 'granted' : d.keys.access === false ? 'denied' : keysBusy ? 'checking' : 'unknown';
-// Is a Gemini key set up? (Then what you say is also sent to Google, and Gemini speaks: pipe/live.js.) Reads no secret here.
-const hasGemini = async () => !!require('../pipe/live').key();
+// Is there a Gemini voice (your own key, or Huddle's own)? Then what you say is sent to Google, and Gemini speaks: pipe/live.js. Reads no secret here.
+const hasGemini = async () => require('../pipe/live').can(); // your own key, or Huddle's own voice
 let gemini = null;
 async function voiceState() {
   if (gemini === null) gemini = await hasGemini();

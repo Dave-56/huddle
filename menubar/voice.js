@@ -115,7 +115,7 @@ let gem = require('../pipe/live');
 let cutHooks = null, hearing = null; // hearing = the connection that is still listening to you after it stopped reading
 const endCutIn = () => { if (hearing) { const h = hearing; hearing = null; h.stop(); } };
 function gemini(short, ac, done, t0) {
-  if (!gem.key()) return Promise.resolve(false);
+  if (!(gem.can ? gem.can() : gem.key())) return Promise.resolve(false);
   return new Promise((resolve) => {
     const id = ++said; let started = false, odd = null, cut = false;
     const hooks = cutHooks, over = () => { if (hooks && started && !cut) hooks.stop(); };
@@ -147,7 +147,9 @@ function gemini(short, ac, done, t0) {
 }
 let onEnd = null;
 const ended = (f) => { if (onEnd !== f) return; onEnd = null; f && f(); }; // speech cut off by newer speech must not end the newer one
-function macSay(text, done, t0 = Date.now()) { first(t0, 'the Mac voice'); const p = speaking = execFile('say', ['-r', '200', text], () => { if (speaking === p) speaking = null; ended(done); }); }
+// No voice to be had (no key of your own, and Huddle's own is used up or cannot be reached): nothing is said. Huddle never
+// falls back to the Mac's built-in voice. The app is told, so it can say on screen what to do.
+let noVoice = () => {};
 async function say(text, { max = 900, done = null } = {}) {
   stopSaying(); onEnd = done;
   const clean = text.replace(/\s*\(\d+\)(?=\s)/g, "").replace(/https?:\/\/\S+/g, 'link').replace(/[*_`#>|]/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
@@ -156,9 +158,9 @@ async function say(text, { max = 900, done = null } = {}) {
   const short = clean.length > max ? clean.slice(0, clean.lastIndexOf('.', max) + 1 || max) + ' Say more to hear the rest.' : clean;
   const t0 = Date.now(), ac = aborter = new AbortController();
   if (player && await gemini(short, ac, done, t0)) return;
-  if (ac === aborter) macSay(short, done, t0);
+  if (ac === aborter) { aborter = null; try { noVoice(); } catch {} ended(done); }
 }
 function stopSaying() { if (aborter) { aborter.abort(); aborter = null; } if (speaking) { speaking.kill(); speaking = null; } said++; try { player?.stop(); } catch {} }
 
 const drop = (audio) => { if (audio) fs.rmSync(audio, { force: true }); };
-module.exports = { listen, understand, say, stopSaying, drop, usePlayer, RATE, cutIn: (hooks) => { cutHooks = hooks; }, endCutIn, onFirst: (fn) => { onFirst = fn; }, liveIs: (l) => { gem = l; } /* tests */ };
+module.exports = { listen, understand, say, stopSaying, drop, usePlayer, RATE, cutIn: (hooks) => { cutHooks = hooks; }, endCutIn, onFirst: (fn) => { onFirst = fn; }, onNoVoice: (fn) => { noVoice = fn; }, liveIs: (l) => { gem = l; } /* tests */ };
