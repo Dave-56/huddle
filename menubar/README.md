@@ -168,7 +168,11 @@ The hidden window that plays Huddle's voice (`speaker.html`) can also be the mic
 - It gives 16-bit, 16 kHz sound, 0.1 s at a time: what `pipe/live.js` takes.
 - macOS asks for microphone access for Huddle itself, once (run from source: for "Electron" or the terminal). Refused → the reason comes back in words.
 - Read in Chromium's source for Electron 33 (Chromium 130): all sound the app plays to the output device is the echo canceller's reference, on by default on macOS.
-- **Measured 12-28 on the laptop's speakers: it did not work.** With the line played the way Huddle plays today (Web Audio straight out), echo cancelling took out only 3.9 dB of Huddle's voice. The mic still hears Huddle.
+- **Measured 12-28 on the laptop's speakers** (`aec-check.js`, how much of Huddle's voice echo cancelling takes out of the mic):
+  - played as a call's far side (through a WebRTC connection to the same page): **29.6 dB**, and 31.1 dB with Chromium's older canceller. What is left is quieter than the room. This is the way to play.
+  - played straight out, as Huddle plays today: 17.6 dB with echo cancelling alone. With noise suppression and gain control also on, an earlier run measured only 3.9 dB (the gain control turns the leftover back up). The older canceller takes out nothing this way (0.1 dB).
+  - played by an audio element: 17.0 dB.
+  - Not measured: your own voice over Huddle's (that it comes through, and that Gemini takes only it for you talking).
 - Test: `npx electron ears-test.js --user-data-dir=$(mktemp -d)` (Chromium's made-up mic: no real mic, no sound, no question from macOS, never takes the keyboard).
 - The real-sound check: `npx electron aec-check.js --play`. It plays one short Huddle line six times (about 45 s): mic raw, then echo cancelling with the line played three ways (straight out, by an audio element, as a call's far side), then two of those with Chromium's older echo canceller. It prints how much of Huddle's voice each way takes out. Nothing the mic picks up is kept. Without `--play` it only says what it would do.
 
