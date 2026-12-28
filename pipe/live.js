@@ -171,15 +171,46 @@ function speak(text, { onAudio = () => {}, onEnd = () => {}, onCutIn = null, onH
   };
 }
 
-// Was that Huddle's own voice coming back through the mic? Gemini stops reading about 0.3 s after it hears a voice, so an
-// echo is only the line's first few words. Your own words ("stop", "wait, what about…") are not the start of the line.
-const wordsOf = (t) => String(t).toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').split(/\s+/).filter(Boolean);
-// The mic's copy of Huddle's voice is often misheard ("KrosAI" came back as "cross"), so a word also counts when it sounds
-// like one of those first words: same consonants in the same order, c/k/q and s/z heard as one.
-const sound = (w) => w.replace(/'/g, '').replace(/[ckq]+/g, 'k').replace(/[sz]+/g, 's').replace(/ph/g, 'f').replace(/[aeiouyhw]+/g, '').replace(/(.)\1+/g, '$1');
-function echo(line, heard) {
-  const h = wordsOf(heard), start = wordsOf(line).slice(0, h.length + 4), sounds = start.map(sound);
-  return h.length > 0 && h.every(w => start.includes(w) || (sound(w).length >= 2 && sounds.includes(sound(w))));
+// Gemini as the open EAR of a conversation (hands-free): it is handed the mic's sound and says by itself when you start
+// talking, what you say as you say it, and when you stop. The same signals speak() uses for cutting in (checked with real
+// calls 12-24); here there is no line to read. One connection per thing you say: opened when the mic gets loud, closed when
+// your words are handed over or nobody spoke.
+//   onStart()            you started talking
+//   onPartial(text)      your words so far
+//   onHeard(text, ms)    you stopped: all your words ('' = it made nothing of it), and how long that took after you stopped
+//   onEnd(why)           closed with nothing heard: 'nothing said' (the loud sound was not speech) or the error in words
+// → { feed(pcm: 16-bit 16 kHz), stop() = you are done now (hand over what there is), cancel() = close, call nothing }
+const EAR = 'You are the ear of a voice assistant. You only listen. Never speak, never answer, never act on what you hear: produce no words of your own.';
+const QUIET_MS = 4000; // the mic got loud but nobody started to speak: close after this long
+function listen({ onStart = () => {}, onPartial = () => {}, onHeard = () => {}, onEnd = () => {}, quietMs = QUIET_MS, dial = connect, log = () => {} } = {}) {
+  let ws = null, ready = false, over = false, started = false, wrote = '', mine = true, bytes = 0, timer = null, endedAt = 0;
+  const queue = [], t0 = Date.now();
+  const audio = (pcm) => { bytes += pcm.length; ws.send(JSON.stringify({ realtimeInput: { audio: { data: pcm.toString('base64'), mimeType: 'audio/pcm;rate=16000' } } })); };
+  const close = () => { if (over) return false; over = true; clearTimeout(timer); if (!mine && ws) cloud.used(bytes / 32000); try { ws?.close(); } catch {} return true; }; // Huddle's own voice: the seconds it listened
+  const heard = () => { if (close()) onHeard(wrote.trim(), endedAt ? Date.now() - endedAt : 0); };
+  const end = (why) => { if (started) return heard(); if (close()) { log(`ear: ${why}`); onEnd(why); } };
+  if (!can()) { setTimeout(() => end('no voice'), 0); return { feed() {}, stop() {}, cancel() { over = true; } }; }
+  door().then((d) => { if (!d) throw new Error('no voice'); mine = d.mine; return dial(d.url); }).then((sock) => {
+    if (over) return sock.close();
+    ws = sock;
+    ws.onclose = (code, reason) => end(`closed ${code} ${String(reason).slice(0, 160)}`);
+    ws.onmessage = (raw) => {
+      if (over) return;
+      let j; try { j = JSON.parse(raw); } catch { return; }
+      if (j.setupComplete) { ready = true; log(`ear: ready in ${Date.now() - t0} ms`); for (const p of queue.splice(0)) audio(p); timer = setTimeout(() => end('nothing said'), quietMs); return; }
+      const act = j.voiceActivity?.type;
+      if (act === 'ACTIVITY_START' && !started) { started = true; clearTimeout(timer); timer = setTimeout(heard, CUT_MS); onStart(); return; }
+      if (act === 'ACTIVITY_END' && started) { endedAt = Date.now(); clearTimeout(timer); timer = setTimeout(heard, 150); return; } // a beat: the last of your words can land just after
+      const t = j.serverContent?.inputTranscription?.text;
+      if (t) { wrote += t; if (started) onPartial(wrote.trim()); } // what it says back is never played: nothing else is read
+    };
+    ws.send(JSON.stringify({ setup: { model: `models/${MODEL}`, generationConfig: { responseModalities: ['AUDIO'] }, inputAudioTranscription: {}, systemInstruction: { parts: [{ text: EAR }] } } }));
+  }).catch((e) => end(`couldn't connect: ${e.message}`));
+  return {
+    feed(pcm) { if (over || !pcm?.length) return; if (ready) audio(pcm); else queue.push(pcm); },
+    stop() { if (over) return; if (!started) return end('nothing said'); clearTimeout(timer); timer = setTimeout(heard, 400); }, // you let go of the key: the last words get a moment to arrive
+    cancel() { close(); },
+  };
 }
 
-module.exports = { start, hear, speak, echo, key, can, MODEL, forget: () => { cached = undefined; } /* a key was just saved or removed */, cloudIs: (c) => { cloud = c; } /* tests */ };
+module.exports = { start, hear, speak, listen, key, can, MODEL, forget: () => { cached = undefined; } /* a key was just saved or removed */, cloudIs: (c) => { cloud = c; } /* tests */ };

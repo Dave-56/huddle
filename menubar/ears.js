@@ -10,7 +10,7 @@ const { ipcMain, session, systemPreferences } = require('electron');
 const WHY = { NotAllowedError: 'Huddle may not use the microphone. Allow it in System Settings → Privacy & Security → Microphone.', NotFoundError: 'No microphone was found.', NotReadableError: 'The microphone is in use or cannot be read.' };
 
 module.exports = function ears(win, { ask = true } = {}) {
-  let cur = null;
+  let cur = null, route = null;
   const mine = (e) => !win.isDestroyed() && e.sender === win.webContents;
   const to = (ev) => { if (!win.isDestroyed()) win.webContents.send('sound', ev); };
   // The mic is for this window only. Everything else is answered as before (Electron says yes when nobody is asked).
@@ -19,6 +19,7 @@ module.exports = function ears(win, { ask = true } = {}) {
   ses.setPermissionCheckHandler((wc, permission) => permission !== 'media' || (!!wc && wc === win.webContents));
   const onPcm = (e, buf) => { if (cur && mine(e)) cur.pcm(Buffer.from(buf.buffer || buf, buf.byteOffset || 0, buf.byteLength)); };
   const onState = (e, ev) => {
+    if (ev.t === 'route') { if (mine(e)) route = ev; return; } // how the voice is played: 'call' (echo cancelling works best) or 'direct'
     const c = cur; if (!c || !mine(e)) return;
     if (ev.t === 'open') return c.ok(ev);
     cur = null;
@@ -46,5 +47,6 @@ module.exports = function ears(win, { ask = true } = {}) {
       return { ready, close() { if (cur !== c) return; cur = null; to({ t: 'mic', on: false }); c.closed('closed'); } };
     },
     isOpen: () => !!cur,
+    route: () => route,
   };
 };
