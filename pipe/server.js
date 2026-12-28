@@ -100,7 +100,7 @@ server.registerTool('huddle_ask', {
   const m = mailbox.create({ from: mine, to: { id: target.id, name: target.name, cwd: target.cwd, source: target.source }, text: message });
   const child = spawn(process.execPath, [path.join(__dirname, 'deliver.js'), m.id], { detached: true, stdio: 'ignore', env: process.env });
   child.unref();
-  return text(`Sent to ${target.name}${target.state === 'asleep' ? ' (asleep, waking it)' : target.open ? ' (open, asking a copy)' : ''}. Message id ${m.id}. ${unattended ? 'Call huddle_wait with this id now to get the answer before you reply.' : 'The user gets a notification when it answers. Use huddle_wait to wait for the reply, or huddle_inbox later.'}`);
+  return text(`Sent to ${target.name}${target.state === 'asleep' ? ' (asleep, waking it)' : target.open ? ' (open: it gets this when its turn ends; a copy answers if Claude Code gives no way in)' : ''}. Message id ${m.id}. ${unattended ? 'Call huddle_wait with this id now to get the answer before you reply.' : 'The user gets a notification when it answers. Use huddle_wait to wait for the reply, or huddle_inbox later.'}`);
 });
 
 server.registerTool('huddle_ask_team', {

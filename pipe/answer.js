@@ -28,12 +28,13 @@ function claude(args, cwd) {
 // window. Checked on Claude Code 2.1.356 with a throwaway session; running from a trusted folder or --add-dir ~ changes nothing.
 // s = { id: session id, jobId, pid } → { jobId } once the session is running again with your answer, or
 // { jobId, queued: true } when Claude Code kept your answer but will only start the session in a terminal window (home folder).
-async function answerJob(s, text) {
+// resting: also a session whose turn simply ended (`done`), not only one stopped on a question (inplace.js).
+async function answerJob(s, text, { resting = false } = {}) {
   text = String(text || '').trim();
   if (!text) throw new Error('Nothing to send.');
   if (!/^[\w-]+$/.test(s.jobId || '') || !/^[\w-]+$/.test(s.id || '')) throw new Error('That is not a background session.');
   const st = stateOf(s.jobId);
-  if (!st || st.state !== 'blocked') throw new Error('It is no longer waiting on that question.');
+  if (!st || !(st.state === 'blocked' || (resting && st.state === 'done'))) throw new Error(resting ? 'It started working again before your message could be handed over.' : 'It is no longer waiting on that question.');
   if (alive(s.pid)) {
     const r = await claude(['stop', s.jobId], st.cwd);
     if (r.code) throw new Error(`Couldn't pause it to hand over your answer: ${r.out.trim().slice(0, 160)}`);
