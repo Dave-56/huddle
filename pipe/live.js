@@ -174,9 +174,12 @@ function speak(text, { onAudio = () => {}, onEnd = () => {}, onCutIn = null, onH
 // Was that Huddle's own voice coming back through the mic? Gemini stops reading about 0.3 s after it hears a voice, so an
 // echo is only the line's first few words. Your own words ("stop", "wait, what about…") are not the start of the line.
 const wordsOf = (t) => String(t).toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').split(/\s+/).filter(Boolean);
+// The mic's copy of Huddle's voice is often misheard ("KrosAI" came back as "cross"), so a word also counts when it sounds
+// like one of those first words: same consonants in the same order, c/k/q and s/z heard as one.
+const sound = (w) => w.replace(/'/g, '').replace(/[ckq]+/g, 'k').replace(/[sz]+/g, 's').replace(/ph/g, 'f').replace(/[aeiouyhw]+/g, '').replace(/(.)\1+/g, '$1');
 function echo(line, heard) {
-  const h = wordsOf(heard), start = wordsOf(line).slice(0, h.length + 4);
-  return h.length > 0 && h.every(w => start.includes(w));
+  const h = wordsOf(heard), start = wordsOf(line).slice(0, h.length + 4), sounds = start.map(sound);
+  return h.length > 0 && h.every(w => start.includes(w) || (sound(w).length >= 2 && sounds.includes(sound(w))));
 }
 
 module.exports = { start, hear, speak, echo, key, can, MODEL, forget: () => { cached = undefined; } /* a key was just saved or removed */, cloudIs: (c) => { cloud = c; } /* tests */ };
