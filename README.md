@@ -22,6 +22,8 @@ Early software, built and used on one Mac so far. macOS only.
 
 ## Install
 
+Huddle is open source (MIT) and installs from this repo. There is no app to download yet.
+
 **Ask your agent.** Tell Claude Code, Codex or Grok: *"Install Huddle from github.com/Dave-56/huddle and get it working."* It reads [AGENTS.md](AGENTS.md), runs one command, and tells you the few clicks only you can do:
 
 ```sh
@@ -47,7 +49,7 @@ sh listen/build.sh && sh keys/build.sh   # two small helper apps: speech, and th
 npm start
 ```
 
-The first launch walks you through set-up, including the macOS permissions. Codex and Grok sessions: see `pipe/README.md`.
+The first launch walks you through set-up, including the macOS permissions (each one, and what to check if something does nothing: [INSTALL.md](INSTALL.md)). Codex and Grok sessions: see `pipe/README.md`.
 
 ## Voice
 
@@ -64,68 +66,6 @@ Every plan has every feature. When the month's voice is used up, Huddle stops an
 **Your own key:** make one at https://aistudio.google.com/apikey, copy it, click the Huddle icon → the Voice line → **Use the key I copied**. Huddle checks it with Google and puts it in your Mac's Keychain (as `gemini-api-key`), never in a file. Or from Terminal: `cd menubar && npm run key` (`-- --check` tells you whether one is saved, `-- --remove` deletes it).
 
 **How Huddle's own voice works:** your Mac asks Huddle's voice service (`cloud/`) for a short-lived, single-use pass, then talks to Google directly with it. Nothing you say and nothing Huddle says passes through the service. It learns one thing: that this install, known only by a random code, used a pass for so many seconds.
-
-## Install the app (no Terminal)
-
-Build the `.dmg` with `sh menubar/build/release.sh` (a download will be on the [Releases page](https://github.com/Dave-56/huddle/releases) once one is published), drag Huddle to Applications, open it. Huddle connects itself to Claude Code on first launch. Steps, the Gatekeeper warning and every permission prompt: [INSTALL.md](INSTALL.md).
-
-## Building a release
-
-```sh
-sh menubar/build/release.sh        # → menubar/dist/Huddle-<version>-universal.dmg and menubar/dist/mac-universal/Huddle.app
-```
-
-Needs Xcode command line tools (`swiftc`) and Node. The build is **universal**: one app that runs on Apple silicon and Intel Macs (about 185 MB). `HUDDLE_ARCH=arm64` or `HUDDLE_ARCH=x64` builds for one kind only (about 105 MB; the output folder and file name change to match). The script stages everything under `menubar/build/stage`, so it never touches `pipe/node_modules` or the helper apps you run from source.
-
-What's in `Huddle.app` (config: `menubar/electron-builder.config.js`, paths: `menubar/paths.js`):
-
-| In the bundle | What |
-| --- | --- |
-| `Contents/Resources/app.asar` | the menu-bar app (`menubar/`, no tests) |
-| `Contents/Resources/pipe/` | the MCP server and mailbox with their `node_modules`, as real files: Claude Code runs `server.js` from here |
-| `Contents/Helpers/HuddleListen.app`, `HuddleKeys.app` | the two Swift helpers, built for macOS 13+ (each one file for both kinds of Mac) |
-
-- **First-run setup** (`menubar/setup.js`, packaged app only): runs `claude mcp add --scope user huddle -e ELECTRON_RUN_AS_NODE=1 -- <Huddle.app>/Contents/MacOS/Huddle <Huddle.app>/Contents/Resources/pipe/server.js`, so no `node` is needed, and the same through `codex mcp add` and `grok mcp add` if Codex or Grok is installed (Codex's config is first saved as `config.toml.before-huddle`). It replaces an existing `huddle` entry, **including the one from the source install above**; to go back, run the Install section's `claude mcp add` line again after `claude mcp remove --scope user huddle`. `HUDDLE_NO_SETUP=1` skips it.
-- **Check a build without starting a second Huddle** (no tray, keys or mic; throwaway config so yours isn't touched):
-
-  ```sh
-  T=$(mktemp -d); HOME=$T CLAUDE_CONFIG_DIR=$T/claude CODEX_HOME=$T/codex GROK_HOME=$T/grok HUDDLE_SELFTEST=$T/report.json HUDDLE_SELFTEST_SETUP=1 \
-    menubar/dist/mac-universal/Huddle.app/Contents/MacOS/Huddle; cat $T/report.json
-  ```
-
-  Put `arch -x86_64` in front of the app's path to check the Intel half on an Apple silicon Mac (needs Rosetta).
-
-### Signing and notarization
-
-With nothing set, the build is **ad-hoc signed and not notarized**: it runs on this Mac, and on other Macs Gatekeeper blocks it until the user allows it (INSTALL.md). The signed path below is wired in the config but **has never been run**: there was no certificate to run it with.
-
-One-time Apple steps:
-
-1. Join the Apple Developer Program (developer.apple.com, paid).
-2. Create a **Developer ID Application** certificate (Xcode → Settings → Accounts → Manage Certificates → + → Developer ID Application) so it is in your login keychain. `security find-identity -v -p codesigning` must list it.
-3. For notarization, either make an app-specific password for your Apple ID (account.apple.com → Sign-In and Security), or an App Store Connect API key (Users and Access → Integrations → Team keys, role Developer; download the `.p8`).
-
-Then build with:
-
-| Variable | What |
-| --- | --- |
-| `HUDDLE_SIGN=1` | Sign with the Developer ID certificate in the keychain, hardened runtime on, both helper apps signed too |
-| `CSC_NAME` | Optional: which certificate, if there are several (the name after "Developer ID Application: ") |
-| `CSC_LINK`, `CSC_KEY_PASSWORD` | Instead of the keychain: a `.p12` export of the certificate (path or base64) and its password. Either one turns signing on |
-| `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | Notarize with an Apple ID, **or** |
-| `APPLE_API_KEY` (path to the `.p8`), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | notarize with an API key, **or** |
-| `APPLE_KEYCHAIN_PROFILE` | notarize with a profile saved by `xcrun notarytool store-credentials` |
-
-```sh
-HUDDLE_SIGN=1 APPLE_ID=you@example.com APPLE_APP_SPECIFIC_PASSWORD=xxxx-xxxx-xxxx-xxxx APPLE_TEAM_ID=ABCDE12345 sh menubar/build/release.sh
-spctl -a -vv -t exec menubar/dist/mac-universal/Huddle.app      # want: accepted, source=Notarized Developer ID
-xcrun stapler validate menubar/dist/mac-universal/Huddle.app
-```
-
-- Signing without the notarization variables gives a signed, un-notarized app: Gatekeeper still warns.
-- Entitlements: `menubar/build/entitlements.mac.plist` (JIT for Electron, Apple Events, microphone); the ad-hoc build uses `entitlements.adhoc.plist`, the same plus `disable-library-validation`. Speech Recognition and Input Monitoring need no entitlement, only the user's yes.
-- The `.dmg` itself is not signed or notarized, only the app inside it (which is stapled). If Gatekeeper complains about the disk image: `xcrun notarytool submit <dmg> --wait`, then `xcrun stapler staple <dmg>`.
-- With a real certificate, macOS keeps the user's permissions across updates. Ad-hoc builds lose them on every build.
 
 ## Using it
 
@@ -198,6 +138,7 @@ The first launch asks for these one at a time. If something "does nothing", chec
 - `menubar/listen/HuddleListen.app` (speech) and `menubar/keys/HuddleKeys.app` (hold ⌥) are build outputs, not in git. macOS ties Microphone, Speech and Input Monitoring permission to the exact build, so **every rebuild loses those permissions**. Rebuild a helper only when its `main.swift` changed, then grant them again. In a second checkout, copy the built apps over instead of rebuilding.
 - Only one Huddle should run at a time (each starts its own key watcher).
 - Tests are plain Node files next to the code (`pipe/*-test.js`, `menubar/*-test.js`); the command for each is at the top of the file. Most use a made-up mic, speaker and `claude`. A few take the keyboard or call real services, and say so.
+- Packaging Huddle as a `.dmg` app (built and tested, not published yet): [RELEASING.md](RELEASING.md).
 
 ## License
 
