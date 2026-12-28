@@ -10,6 +10,7 @@
      connection to itself) more of Huddle's voice is taken out, but so is the person's. With noise suppression on, Gemini
      heard "someone" in Huddle's own leftover sound. -->
 <script>
+let first = 0;
 let ctx = new AudioContext({ sampleRate: 24000 }), cur = 0, at = 0, live = new Set(), waitEnd = null; // made at once: the first answer must not wait for the Mac's sound to wake up
 const stop = () => { clearTimeout(waitEnd); for (const s of live) { try { s.stop(); } catch {} } live.clear(); };
 window.speaker.on((ev) => {
@@ -24,6 +25,7 @@ window.speaker.on((ev) => {
     const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
     const when = Math.max(at, ctx.currentTime + 0.03); // pieces play back to back; a late piece starts now
     src.start(when); at = when + buf.duration;
+    if (first !== ev.id) { first = ev.id; const inMs = (when - ctx.currentTime) * 1000, outMs = (ctx.outputLatency || 0) * 1000; window.speaker.played({ id: ev.id, at: Date.now() + inMs + outMs, inMs, outMs }); } // for the timing line: when this line's first piece is set to sound (plus the output delay Chromium reports)
     live.add(src); src.onended = () => live.delete(src);
   }
   if (ev.t === 'end') { const id = ev.id; waitEnd = setTimeout(() => { if (id === cur) window.speaker.done(id); }, Math.max(0, (at - ctx.currentTime) * 1000) + 120); }

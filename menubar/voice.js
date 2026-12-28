@@ -89,7 +89,7 @@ function gemini(short, ac, done, t0) {
           cut = true; aborter = null; hearing = h; said++; try { player.stop(); } catch {}
           setTimeout(() => ended(done), 0);
         },
-        onHeard(text) { if (hearing === h) { hearing = null; hooks.heard(text, short); } },
+        onHeard(text, ms) { if (hearing === h) { hearing = null; hooks.heard(text, short, ms); } },
       }),
     });
     ac.signal.addEventListener('abort', () => { if (cut) return; h.stop(); over(); setTimeout(() => ended(done), 0); resolve(true); }); // cut off: it "ends", as a stopped file does

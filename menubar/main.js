@@ -549,6 +549,8 @@ function termLine(ev, m) { // the same events, as the terminal's one line each
     case 'hands-free not on': return tell(`hands-free not on: ${m.why}`);
     case 'cancel': return tell(`cancelled: ${m.why}`);
     case 'speech started': return tell('speaking');
+    case 'answer timing': { const first = m.audible ?? m.modelAudio, part = (a, b) => (a === null || b === null ? '?' : secs(a - b));
+      return tell(`timing: ${m.end === 'gemini' ? 'Gemini said you stopped' : m.end === 'key up' ? '⌥ let go' : m.end === 'mic final' ? 'mic gave its last words' : 'words handed over'} → ${m.audible === null ? 'first sound from Gemini (playback not known)' : 'first sound'} ${secs(first)} · words ${part(m.heard, 0)} · brain ${part(m.brain, m.heard)} · voice ${part(m.modelAudio, m.say)}${m.audible === null ? '' : ` · playback ${secs(m.audible - m.modelAudio)}`}${m.quiet === null ? '' : ` · mic quiet ${secs(m.quiet)} before that`}`); }
     case 'nothing said': return fail('voice', m.why);
     case 'key ready': return m.access === false ? fail('⌥ key', 'turn on Huddle Keys in System Settings → Privacy & Security → Input Monitoring, then restart Huddle') : tell('⌥ key ready');
     case 'key error': return fail('⌥ key', m.msg === 'permission' ? 'turn on Huddle Keys in System Settings → Privacy & Security → Input Monitoring, then restart Huddle' : m.msg);
@@ -577,6 +579,10 @@ function thenListen() {
     return true;
   };
 }
+// ---- answer timing: from the end of your speech to Huddle's first sound (lap.js says what each number is and is not) ----
+// One `answer timing` line per spoken answer in ~/Huddle/huddle.log, and one in the terminal. It only reads the clock.
+const lap = require('./lap')((o) => trace('answer timing', o));
+let keyUpAt = 0, lastLoudAt = 0; // when ⌥ was last let go; when the open mic was last louder than the room
 let keyless = false; // the words being worked out came in with no key held (for the log)
 
 // ---- one open mic: the window that plays Huddle's voice also hears you, with echo cancelling (ears.js) ----
@@ -606,6 +612,7 @@ function micLost(why) { // it did not open (no permission, no microphone) or it 
 function onMic(b) {
   ring.push({ b, at: Date.now() }); ringBytes += b.length; while (ringBytes > 80000 && ring.length > 1) ringBytes -= ring.shift().b.length;
   const v = loudness(b);
+  if (v > Math.min(0.02, Math.max(0.004, call.noise * 4))) lastLoudAt = Date.now(); // for the timing line only
   if (cut) { cut.feed(b); if (cut.state === 'listening') toBubble({ t: 'level', v: Math.min(1, v * 12) }); return; } // Huddle is speaking: the connection that reads the line hears you
   if (call.active) callMic(b, v);
 }
@@ -641,7 +648,7 @@ voice.cutIn({
     const p = under(BW, BH); bubble.setBounds({ x: p.x, y: p.y, width: BW, height: bubbleH }, false); bubble.showInactive();
     toBubble({ t: 'state', status: 'Listening…', mode: 'live', mic: true, hint: 'Stop talking to send' }); toBubble({ t: 'partial', text: '' });
   },
-  heard(text) {
+  heard(text, _line, ms = null) {
     const c = cut; if (!c || c.state !== 'listening') return;
     const mine = listening === c.handle;
     cut = null; clearTimeout(c.timer); micSync();
@@ -652,9 +659,11 @@ voice.cutIn({
     if (!said && call.active) return callWave(); // a cough: it just keeps listening
     if (!said) { toBubble({ t: 'state', status: "Didn't catch that", mode: 'err', hint: 'Hold ⌥ and try again.' }); return hideBubble(2500); }
     if (call.active) call.heardAt = Date.now();
+    lapEnd(ms === null ? 'handover' : 'gemini', Date.now() - (ms || 0));
     toBubble({ t: 'partial', text: said }); act(said);
   },
 });
+function lapEnd(by, at) { lap.end(by, at, { quiet: lastLoudAt && at - lastLoudAt < 15000 ? Math.max(0, at - lastLoudAt) : null }); lap.mark('heard'); }
 // ---- hands-free: hold ⌥ once, then just talk ----
 // After the first thing you say with ⌥ held, the mic (above) opens once and stays open: Huddle answers, you answer, you can
 // talk over it, with no key, until you say you are done ("okay Huddle, close", "that's all": the brain understands what you
@@ -696,6 +705,7 @@ function openTurn() {
       const said = String(text || '').trim();
       trace('you stopped', { ms: Date.now() - t.at, chars: said.length, gemini: ms });
       if (!said) return callWave();
+      lapEnd(ms === null ? 'handover' : 'gemini', Date.now() - (ms || 0));
       call.heardAt = Date.now();
       toBubble({ t: 'partial', text: said }); act(said);
     },
@@ -715,7 +725,7 @@ function say(text, opts = {}) {
   call.preFrom = Date.now();
   if (t) { call.turn = null; t.lv.cancel(); call.preFrom = 0; } // the mic had just got loud: if that is you, the line's own connection hears it from the start
   if (call.active && !thinking) toBubble({ t: 'work', color: WHITE, status: 'Speaking', tag: '', strength: 0.6 });
-  const my = ++speech; speakingNow = true; spokeAt = Date.now();
+  const my = ++speech; speakingNow = true; spokeAt = Date.now(); lap.say();
   return voice.say(text, { ...opts, done: () => { if (my === speech) { speakingNow = false; call.heardAt = Date.now(); } opts.done && opts.done(); if (call.active) hideBubble(250); } });
 }
 function startCall() {
@@ -785,6 +795,7 @@ function startVoice(opts = {}) {
       return;
     }
     if (ev.t === 'final') keyless = !!opts.follow;
+    if (ev.t === 'final' && String(ev.text || '').trim()) { const up = opts.hold && keyUpAt && Date.now() - keyUpAt < 5000; lap.end(up ? 'key up' : 'mic final', up ? keyUpAt : Date.now()); }
     if (ev.t === 'final' || ev.t === 'error') trace(ev.t === 'final' ? 'mic heard' : 'mic failed', ev.t === 'final' ? { chars: String(ev.text || '').length } : { msg: ev.msg });
     if (ev.t === 'error') {
       listening = null;
@@ -956,7 +967,7 @@ const brainOn = () => (process.env.HUDDLE_BRAIN || settings.brain) !== 'old';
 const hear = (line) => { if (boss) boss.note(line); }; // something the brain did not hear itself: told with the next thing you say
 // One line per thing you said, kept in ~/Huddle/brain.log (on this Mac only): what you said, what the brain made of it,
 // which sessions it opened and how long it took. It is how a voice test is checked afterwards.
-const brainLog = (o) => { dbg('chief', JSON.stringify(o));
+const brainLog = (o) => { dbg('chief', JSON.stringify(o)); if (!o.woke) lap.mark('brain');
   if (o.failed) fail(o.woke ? `brain (report on goal ${o.woke})` : 'brain', /SDK is not installed/.test(o.failed) ? 'its package is not installed → run: npm ci   (in the pipe folder), then restart Huddle. The backup step answers until then.' : o.failed);
   else if (o.woke) tell(`brain: report on goal ${o.woke}${o.opened?.length ? ` · read ${o.opened.join(', ')}` : ''} · ${secs(o.ms)}`); try { fs.appendFileSync(path.join(os.homedir(), 'Huddle', 'brain.log'), JSON.stringify({ at: new Date().toISOString(), ...o }) + '\n'); } catch {} };
 const theBoss = () => (boss = boss || chief.start({ log: (m) => dbg('chief', m), onRead: (w) => { if (thinking) toBubble({ t: 'state', status: w.kind === 'history' && w.name === 'your ChatGPT chats' ? 'Searching your ChatGPT chats…' : `Looking into ${fname(w.name)}…`, mode: 'live', hint: '' }); } }));
@@ -995,6 +1006,7 @@ async function think(said, who, now, places) {
 
 let routing = 0; // bumps on cancel, so a late answer from Claude is dropped
 async function act(said, ready = null) { // ready = the plan, when the streaming way already has it
+  lap.mark('heard'); // timing only
   if (!said.trim()) { toBubble({ t: 'state', status: "Didn't catch that", mode: 'err', hint: 'Hold ⌥ and try again.' }); return hideBubble(2500); }
   if (call.active && CLOSE_RE.test(said)) { hear(`The user said "${said.trim()}" and Huddle stopped listening (hands-free is off until they hold the key again).`); pending = null; return endCall('you said so'); }
   if (/^\s*(cancel|never ?mind|forget it|stop)[\s.!]*$/i.test(said)) { hear(`The user said "${said.trim()}" and Huddle dropped what it was doing.`); if (decision) return putAside(); pending = null; toBubble({ t: 'state', status: 'Cancelled', mode: '', hint: '' }); return hideBubble(1500); }
@@ -1197,7 +1209,7 @@ function startSpeaker() {
   voice.onNoVoice(() => { trace('nothing said', { why: 'no voice: ' + (live.key() ? 'Gemini did not answer' : cloud.state().why) }); showNoVoice(); });
   cloud.onChange(() => { if (win?.isVisible()) win.webContents.send('voice'); });
   if (!live.key()) cloud.fill(); // Huddle's own voice: have a pass ready for the first press
-  voice.onFirst((o) => trace('speech started', o)); // how long from "say this" to the first sound, and which way it was played
+  voice.onFirst((o) => { trace('speech started', o); lap.audio(o.how); }); // how long from "say this" to the first sound, and which way it was played
   if (settings.streamVoice === 'off') return;
   soundWin = new BrowserWindow({ show: false, width: 200, height: 100, skipTaskbar: true, focusable: false, webPreferences: { preload: path.join(__dirname, 'speaker-preload.js'), contextIsolation: true, autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false } });
   soundWin.loadFile('speaker.html');
@@ -1205,6 +1217,7 @@ function startSpeaker() {
   const ends = new Map(), to = (ev) => { if (soundWin && !soundWin.isDestroyed()) soundWin.webContents.send('sound', ev); };
   const finish = (id) => { const f = ends.get(id); ends.delete(id); f && f(); };
   ipcMain.on('spoken', (_e, id) => finish(id));
+  ipcMain.on('played', (e, o) => { if (soundWin && !soundWin.isDestroyed() && e.sender === soundWin.webContents) lap.played(o); }); // when the first piece of a line was set to sound
   soundWin.webContents.once('did-finish-load', () => voice.usePlayer({
     start: (id) => to({ t: 'start', id, rate: voice.RATE }),
     chunk: (id, data) => to({ t: 'chunk', id, rate: voice.RATE, data }),
@@ -1255,6 +1268,7 @@ function watchOption() { // may be called again (onboarding's "Check again"): a 
       if (ev.t === 'error' && ev.msg === 'permission') keys.access = false;
       if (['down', 'up', 'cancel', 'ready', 'error'].includes(ev.t)) trace('key ' + ev.t, ev.t === 'ready' || ev.t === 'error' ? { access: ev.access, msg: ev.msg } : {});
       if (ev.t === 'down') { optDown = true; if (call.active && mic) { if (speakingNow) { voice.stopSaying(); talking = false; } continue; } /* hands-free: you are already heard (⌥ stops Huddle talking; letting go sends at once) */ try { startVoice({ hold: true }); } catch (e) { trace('mic crashed', { msg: String(e.stack || e).slice(0, 600) }); throw e; } }
+      if (ev.t === 'up') keyUpAt = Date.now();
       if (ev.t === 'up' || ev.t === 'cancel') { optDown = false; if (onOptUp) { const f = onOptUp; onOptUp = null; if (ev.t === 'up') f(); continue; } }
       if (ev.t === 'up' && listening) { const l = listening; toBubble({ t: 'state', status: 'Finishing…', mode: 'live', hint: '' }); setTimeout(() => listening === l && l.stop(), liveOn() ? 350 : 700); } // grace: catch the last words
       if (ev.t === 'cancel') cancelVoice('⌘/⌃/⇧ pressed while holding ⌥');
@@ -1269,7 +1283,7 @@ function watchOption() { // may be called again (onboarding's "Check again"): a 
 
 function cancelVoice(why = 'bubble clicked') {
   trace('cancel', { why, ...micState() });
-  routing++; pending = null; thinking = false;
+  routing++; pending = null; thinking = false; lap.drop();
   if (talking) { voice.stopSaying(); talking = false; } // cancel while Huddle talks: it stops talking (it kept on before)
   if (listening) { const l = listening; listening = null; l.stop(); }
   if (pendingSend) { clearTimeout(pendingSend); pendingSend = null; }

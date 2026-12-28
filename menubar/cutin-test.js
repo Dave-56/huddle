@@ -93,6 +93,25 @@ module.exports = async ({ act, talk, voice, bubble, brainIs, earIs, live, call }
     line().cut = true; line().o.onCutIn(); line().o.onHeard('stop');
     await sleep(300);
     ok('you say "stop" over it: Huddle drops it, and the mic is still open', heard.length === before + 1 && openEars() === 1 && call.active, heard.slice(before));
+
+    // 6. answer timing: one line per spoken answer, from the end of your speech to the first sound (lap.js). Read only.
+    const timings = () => { try { return fs.readFileSync(path.join(HOME, 'Huddle', 'huddle.log'), 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(l => l.ev === 'answer timing'); } catch { return []; } };
+    line().more = false; await until(() => line().stopped); await sleep(1300);
+    wait = 400; plans = [{ reply: 'The footer is next.' }]; n = timings().length;
+    for (let i = 0; i < 4 && turns.length === 0; i++) { ear().o.pcm(chunk(6000)); await sleep(30); }
+    ok('you speak in the open (hands-free): Gemini is connected', turns.length === 1, turns.length);
+    turns[0].o.onStart(); await sleep(50); turns[0].o.onHeard('what is next', 150); // Gemini said you stopped 150 ms before it handed over your words
+    const tm = await until(() => timings()[n], 5000);
+    ok('the answer is timed, counted from Gemini\'s "you stopped"', !!tm && tm.end === 'gemini', tm);
+    ok('words 150 ms after you stopped, then the brain, then "say", then the model\'s first sound at least 0.4 s later', tm && tm.heard >= 150 && tm.heard < 400 && tm.brain >= tm.heard && tm.say >= tm.brain && tm.modelAudio >= tm.say + 400 && tm.modelAudio < tm.say + 1500, tm);
+    ok('the speaker window says when that sound was set to play: at or after it arrived, within half a second', tm && tm.audible !== null && tm.audible >= tm.modelAudio && tm.audible < tm.modelAudio + 500 && tm.scheduledIn >= 0 && tm.outputLatency >= 0, tm);
+    ok('how long the mic had been quiet before that is there too (a stand-in for your last sound)', tm && typeof tm.quiet === 'number' && tm.quiet >= 0, tm);
+    await sleep(300);
+    ok('one line for the answer, not one per piece of sound', timings().length === n + 1, timings().length - n);
+    const before6 = heard.length; line().cut = true; line().o.onCutIn(); line().o.onHeard('and after that', 120);
+    const tc = await until(() => timings()[n + 1], 5000);
+    ok('cutting in is timed the same way', !!tc && tc.end === 'gemini' && tc.heard >= 120 && tc.modelAudio > tc.say && heard.length === before6 + 1, tc);
+    ok('turns still go as before: your words reached the brain once each, in order', heard.slice(-2).join('|') === 'what is next|and after that', heard.slice(-2));
   } catch (err) { fails++; console.log('FAIL  crashed', err.stack); }
   console.log(fails ? `${fails} FAILED` : 'all passed'); app.exit(fails ? 1 : 0);
 };
