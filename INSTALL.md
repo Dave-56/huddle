@@ -42,9 +42,9 @@ Optional, only for browser chats: in Chrome, View → Developer → **Allow Java
 
 Because this build isn't Developer ID signed, macOS treats every new version as a new app: after an update you'll be asked for these again.
 
-## Optional: the faster voice
+## 4. Add a Gemini key (Huddle's voice)
 
-Without a key Huddle works, but it understands you more slowly and answers in the Mac's built-in voice. With a Google Gemini key it hears you and speaks through Gemini Live; then the audio of what you say goes to Google. Make a key at https://aistudio.google.com/apikey, then run this in Terminal and paste the key when asked (it goes only into your Mac's Keychain):
+Huddle hears you and speaks through Google's Gemini Live, and for that it needs a Google Gemini key. The audio of what you say goes to Google. Make a key at https://aistudio.google.com/apikey, then run this in Terminal and paste the key when asked (it goes only into your Mac's Keychain):
 
 ```sh
 ELECTRON_RUN_AS_NODE=1 /Applications/Huddle.app/Contents/MacOS/Huddle /Applications/Huddle.app/Contents/Resources/pipe/key.js
