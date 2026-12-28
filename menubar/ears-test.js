@@ -22,8 +22,7 @@ app.whenReady().then(async () => {
     const t0 = Date.now(), m = ears.open({ pcm: (b) => got.push(b), closed: (why) => ends.push(why) });
     const s = await Promise.race([m.ready, sleep(5000).then(() => null)]);
     ok('the mic opens', !!s, s);
-    ok('echo cancelling and noise suppression are on; gain control is off (it turns Huddle\'s leftover voice back up)', s && s.echoCancellation === true && s.noiseSuppression === true && s.autoGainControl === false, s);
-    ok('the voice is played as a call\'s far side, the way echo cancelling works best', (await (async () => { for (let i = 0; i < 50 && !ears.route(); i++) await sleep(100); return ears.route(); })())?.how === 'call', ears.route());
+    ok('echo cancelling is on; noise suppression and gain control are off (with them Huddle\'s leftover voice is taken for someone talking)', s && s.echoCancellation === true && s.noiseSuppression === false && s.autoGainControl === false, s);
     ok('it is 16 kHz', s && s.rate === 16000, s);
     const t1 = Date.now(); got = []; await sleep(2000);
     const bytes = got.reduce((a, b) => a + b.length, 0), rate = bytes / ((Date.now() - t1) / 1000);

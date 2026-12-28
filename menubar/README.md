@@ -166,14 +166,17 @@ The hidden window that plays Huddle's voice (`speaker.html`) is also the mic, wi
 
 - It gives 16-bit, 16 kHz sound, 0.1 s at a time: what `pipe/live.js` takes.
 - macOS asks for microphone access for Huddle itself, once (run from source: for "Electron" or the terminal). Refused → hands-free ends and the wave says why; hold ⌥ still works.
-- Huddle's voice is played the way a call's far side is played (through a WebRTC connection from the page to itself), and the mic's gain control is off. Both because of what was measured.
-- **Measured 12-28 on the laptop's speakers** (`aec-check.js`, how much of Huddle's voice echo cancelling takes out of the mic):
-  - played as a call's far side: **29.6 dB**, and 31.1 dB with Chromium's older canceller. What is left is quieter than the room.
-  - played straight out, as Huddle played before: 17.6 dB with echo cancelling alone. With noise suppression and gain control also on, an earlier run measured only 3.9 dB (the gain control turns the leftover back up). The older canceller takes out nothing this way (0.1 dB).
-  - played by an audio element: 17.0 dB.
-- **Not measured:** your own voice over Huddle's on speakers (that it comes through whole, and that Gemini takes only it for you talking), and how the voice sounds played this way.
+- Huddle's voice is played straight out, and the mic has echo cancelling only: no noise suppression, no gain control. That is what was measured to work.
+- **Measured 12-28 on the laptop's speakers, with real Gemini listening** (`talk-check.js`: one line played each way, once with nobody talking and once with a person counting out loud; did Gemini say "someone is talking"?):
+  - straight out, echo cancelling only: quiet → no. Talking → yes, 1.1 s in. **The one way that got both right. Used.**
+  - straight out, noise suppression on: quiet → yes (wrong). Talking → yes, but only after the line was over.
+  - as a call's far side (a WebRTC connection to itself), echo cancelling only: quiet → no. Talking → no (wrong: the person's voice is taken out too).
+  - as a call's far side, noise suppression on (what Huddle did for one hour on 12-28): quiet → yes, 0.3 s in (wrong). In a real conversation that same day Huddle was not stopped by talking over it.
+  - Each of these was tried once. The words Gemini wrote for the first number said over Huddle were wrong ("one" came back as "Oui."): the start of what you say over Huddle may be misheard; once Huddle's sound stops, the rest is clean.
+- Measured the same day (`aec-check.js`), how much of Huddle's voice echo cancelling takes out of the mic with nobody talking: 17.6 dB played straight out, 29.6 dB as a call's far side, 3.9 dB with gain control on.
+- **Not measured:** a whole real conversation on speakers with this setup.
 - Test: `npx electron ears-test.js --user-data-dir=$(mktemp -d)` (Chromium's made-up mic: no real mic, no sound, no question from macOS, never takes the keyboard).
-- The real-sound check: `npx electron aec-check.js --play`. It plays one short Huddle line six times (about 45 s) and prints how much of Huddle's voice each way of playing takes out. Nothing the mic picks up is kept. Without `--play` it only says what it would do.
+- The real-sound checks, run by hand: `npx electron talk-check.js --quiet` then `--talk` (a line plays four times, about 45 s each run; say nothing, then count out loud; Gemini is asked whether someone talked), and `npx electron aec-check.js --play` (loudness only, six plays). Nothing the mic picks up is kept on the Mac. Without those words they only say what they would do.
 
 ## Context from your ChatGPT chats
 
