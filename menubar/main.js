@@ -72,7 +72,16 @@ function showDropdown(focusId) {
   if (bubble.isVisible() && !listening) bubble.hide(); // the list is on screen instead of the wave; the wave comes back when the list closes
   win.show(); win.focus(); win.webContents.send('shown', focusId || null);
 }
-function toggle() { if (win.isVisible()) win.hide(); else showDropdown(); }
+// A click on the menu bar icon while the list is open reaches macOS twice: the press takes the list's focus away (it hides,
+// win 'blur'), then the click itself arrives and found the list closed, so it opened it again. So: a click that lands just
+// after the list hid by itself, or whose press began while the list was up, closes and does not reopen.
+let blurHid = 0, pressedOpen = false;
+const justHid = () => Date.now() - blurHid < 400;
+function toggle() {
+  const wasOpen = pressedOpen || justHid(); pressedOpen = false;
+  if (win.isVisible()) return win.hide();
+  if (!wasOpen) showDropdown();
+}
 
 function deliverNow(m) {
   // Electron's built-in Node runs the deliverer; HUDDLE_QUIET because this app posts its own notification.
@@ -408,7 +417,7 @@ async function forward({ from, to, note = '' }) {
   const fname1 = String(from.name).split(' ')[0];
   let text;
   try { text = isChat(from) ? await elsewhere.lastReply(from) : sessionAnswer(from.id); }
-  catch (e) { throw new Errorelsewhere.plain(e); }
+  catch (e) { throw new Error(elsewhere.plain(e)); }
   if (!text) throw new Error(`${fname1} has no answer to send yet.`);
   if (!isChat(to)) { // chat → session: deliver like any ask; the session answers back as usual
     const m = sendTo(to, `From the ${BOT[siteOf(from)] || 'ChatGPT'} chat "${from.name}" (its latest reply):\n\n${text}${note ? `\n\n${note}` : ''}`);
@@ -1041,10 +1050,30 @@ function startSpeaker() {
 }
 
 // ---- hold Option alone to talk, let go to send (HuddleKeys.app watches the key) ----
+// Run from source, the two helper apps are built on this Mac and are not in the repo, so a fresh copy has neither.
+// A missing one is built here, once (its own build.sh, well under a minute). The packaged app carries both.
+const building = new Map(); // folder → the build under way
+function buildHelper(dir, appPath) {
+  if (paths.packaged) return Promise.reject(new Error('it is missing from Huddle.app'));
+  if (!building.has(dir)) building.set(dir, new Promise((ok, no) => execFile('sh', [path.join(__dirname, dir, 'build.sh')], { timeout: 300000 }, (e, _out, err) => {
+    building.delete(dir);
+    if (e || !fs.existsSync(appPath)) return no(new Error(String(err || e?.message || 'nothing was built').trim().split('\n').pop().slice(0, 200)));
+    console.log(`built ${appPath}`); ok();
+  })));
+  return building.get(dir);
+}
 const keys = { started: false, access: null, runs: 0, tick: null }; // access = what HuddleKeys said when it started (true / false); null = not heard yet
 function watchOption() { // may be called again (onboarding's "Check again"): a new watcher replaces the old one's file
   const KEYS = paths.keysApp;
-  if (!fs.existsSync(KEYS)) return console.log(`HuddleKeys not found at ${KEYS}: run menubar/keys/build.sh`);
+  if (!fs.existsSync(KEYS) && process.env.HUDDLE_DEV) return console.log(`HuddleKeys not found at ${KEYS}: run menubar/keys/build.sh`); // a test run starts no key watcher it did not already have
+  if (!fs.existsSync(KEYS)) { // a fresh copy of the repo: build it here, then start. It used to print one line in the terminal and ⌥ did nothing.
+    trace('key helper missing', { building: !paths.packaged });
+    return void buildHelper('keys', KEYS).then(watchOption).catch((e) => {
+      trace('key helper not built', { msg: e.message });
+      console.log(`HuddleKeys not found at ${KEYS} and could not be built (${e.message}): run menubar/keys/build.sh`);
+      new Notification({ title: 'Hold ⌥ to talk is not working', body: 'Huddle could not build its key helper. In Terminal, run: sh menubar/keys/build.sh  Then restart Huddle.' }).show();
+    });
+  }
   const out = path.join(os.tmpdir(), `huddle-keys-${process.pid}${keys.runs++ ? '-' + keys.runs : ''}.jsonl`);
   fs.writeFileSync(out, '');
   spawn('open', ['-n', '-g', KEYS, '--args', '--out', out, '--parent', String(process.pid)], { stdio: 'ignore' });
@@ -1181,7 +1210,7 @@ app.whenReady().then(() => {
   win = new BrowserWindow({ ...common, movable: true, resizable: true, minWidth: 320, minHeight: 380, maxWidth: 720, width: W, height: H, webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true } });
   win.loadFile('index.html');
   win.on('moved', rememberBounds); win.on('resized', rememberBounds);
-  win.on('blur',() => { if (!win.webContents.isDevToolsOpened()) win.hide(); });
+  win.on('blur',() => { if (!win.webContents.isDevToolsOpened()) { if (win.isVisible()) blurHid = Date.now(); win.hide(); } });
   win.on('hide', () => { focused = null; if (decision) decision.at = Date.now(); setTimeout(restoreWave, 0); });
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   bubble = new BrowserWindow({ ...common, width: BW, height: BH, focusable: false, webPreferences: { preload: path.join(__dirname, 'bubble-preload.js'), contextIsolation: true } });
@@ -1203,11 +1232,13 @@ app.whenReady().then(() => {
     }, 1500));
     target.showInactive();
   }
+  tray.on('mouse-down', () => { pressedOpen = win.isVisible() || justHid(); }); // was the list up when the press began?
   tray.on('click', toggle);
   // Right-click: the two settings. Everything else is said, not clicked.
   tray.on('right-click', () => tray.popUpContextMenu(Menu.buildFromTemplate([
     { label: 'Read answers aloud', type: 'checkbox', checked: !!settings.speak, click: (i) => { settings.speak = i.checked; saveSettings(); if (!i.checked) { voice.stopSaying(); talking = false; } } },
     { type: 'separator' }, { label: 'Quit Huddle', click: () => app.quit() }])));
+  if (!process.env.HUDDLE_SNAPSHOT && !process.env.HUDDLE_DEV && !fs.existsSync(paths.listenApp)) buildHelper('listen', paths.listenApp).catch(e => console.log(`HuddleListen could not be built (${e.message}): run menubar/listen/build.sh`)); // the mic helper, same story
   if (!process.env.HUDDLE_SNAPSHOT && settings.optionKey !== 'off') watchOption();
   if (!process.env.HUDDLE_SNAPSHOT) runSetup();
   for (const m of mailbox.all()) if (m.status === 'held') deliverNow(m); // left over from v0.1
