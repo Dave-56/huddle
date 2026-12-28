@@ -206,6 +206,24 @@ const last = (sdk) => sdk.seen.got[sdk.seen.got.length - 1];
     ok('how to behave when woken is part of what it is told to be', /NOBODY SPOKE/.test(chief.SYSTEM) && /never return any other move/.test(chief.SYSTEM));
     c10.close();
   }
+  // the answer as it is written: the reply so far is handed over while the plan is still coming
+  {
+    const ev = (text) => ({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } });
+    const whole = '{"action": "chat", "reply": "It is waiting on you. It asks \\"which price?\\" and nothing else.", "confident": true}';
+    const sdk11 = { tool: (name, d, sch, handler) => ({ name, handler }), createSdkMcpServer: (o) => o, query: ({ prompt }) => {
+      const g = (async function* () { for await (const m of prompt) { void m; yield { type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start' } }; for (let i = 0; i < whole.length; i += 7) yield ev(whole.slice(i, i + 7)); yield { type: 'result', subtype: 'success', result: whole }; } })();
+      g.close = () => {}; return g; } };
+    const c11 = chief.start({ sdk: sdk11, read: () => null, thread: { load: () => [], save() {} } });
+    const heard = [];
+    const p11 = await c11.understand('what is tempo waiting on', [tempo], {}, [], { onReply: (t) => heard.push(t) });
+    ok('the reply is handed over as it is written: it only grows, quotes are unescaped, and it ends as the whole reply', heard.length > 3 && heard.every((t, i) => !i || t.startsWith(heard[i - 1])) && heard[heard.length - 1] === p11.reply && /asks "which price\?"/.test(p11.reply) && !heard.some(t => /\\/.test(t)), heard.slice(-2));
+    ok('when its first words and first sentence were there is on the plan', typeof p11.first === 'number' && typeof p11.sentence === 'number' && p11.first <= p11.sentence && p11.sentence <= p11.ms, [p11.first, p11.sentence, p11.ms]);
+    const sdk12 = { ...sdk11, query: ({ prompt }) => { const w = '{"action": "ask", "to": 1, "message": "go", "confident": true}'; const g = (async function* () { for await (const m of prompt) { void m; yield ev(w); yield { type: 'result', subtype: 'success', result: w }; } })(); g.close = () => {}; return g; } };
+    const c12 = chief.start({ sdk: sdk12, read: () => null, thread: { load: () => [], save() {} } });
+    const heard12 = []; const p12 = await c12.understand('tell tempo go', [tempo], {}, [], { onReply: (t) => heard12.push(t) });
+    ok('nothing is handed over for a plan that is not Huddle\'s own answer', p12.action === 'ask' && heard12.length === 0 && p12.first === null);
+    c11.close(); c12.close();
+  }
   require('node:fs').rmSync(HOME, { recursive: true, force: true });
 
   console.log(`\n${n} checks passed`);

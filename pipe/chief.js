@@ -181,6 +181,7 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
     q = k.query({ prompt: said(), options: {
       model, systemPrompt: SYSTEM, cwd: dir,
       tools: [], mcpServers: { brain: k.createSdkMcpServer({ name: 'brain', tools }) }, allowedTools: TOOLS, strictMcpConfig: true, // its own five tools, nothing else
+      includePartialMessages: true, // its answer as it is written, so Huddle can start speaking at the first sentence (onReply)
       settingSources: [], persistSession: false, effort: process.env.HUDDLE_CHIEF_EFFORT || 'low',
       ...(bin && { pathToClaudeCodeExecutable: bin }),
       env: Object.fromEntries(Object.entries(process.env).filter(([n]) => !n.startsWith('CLAUDE'))),
@@ -189,9 +190,20 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
     q.mine = mine;
     const me = q;
     (async () => {
-      try { for await (const m of me) if (m.type === 'result') settle(me, m.subtype === 'success' && !m.is_error ? null : new Error(String(m.result || m.subtype).slice(0, 200)), String(m.result || '')); settle(me, new Error('The brain stopped.')); }
+      try { for await (const m of me) if (m.type === 'stream_event') partial(me, m); else if (m.type === 'result') settle(me, m.subtype === 'success' && !m.is_error ? null : new Error(String(m.result || m.subtype).slice(0, 200)), String(m.result || '')); settle(me, new Error('The brain stopped.')); }
       catch (e) { settle(me, e); }
     })();
+  }
+  // The answer as it is being written. Only the top-level text of the message in progress; a new message starts over
+  // (after it used a tool, what it wrote before is not the plan).
+  let writing = '';
+  function partial(from, m) {
+    if (from !== q || m.parent_tool_use_id || !waiting?.onText) return;
+    const e = m.event || {};
+    if (e.type === 'message_start') { writing = ''; return; }
+    if (e.type !== 'content_block_delta' || e.delta?.type !== 'text_delta' || !e.delta.text) return;
+    writing += e.delta.text;
+    try { waiting.onText(writing); } catch {}
   }
   function settle(from, err, text) {
     if (from !== q) return; // an agent that was already let go
@@ -205,10 +217,10 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
     if (old) { old.mine.closed = true; wake?.(); try { old.close(); } catch {} }
     if (waiting) { const w = waiting; waiting = null; clearTimeout(w.timer); w.reject(new Error('The brain was stopped.')); }
   }
-  function ask(text, timeout) {
+  function ask(text, timeout, onText = null) {
     return new Promise((resolve, reject) => {
       const again = () => setTimeout(() => { log(`no answer in ${timeout} ms`); const w = waiting; waiting = null; reset(); w?.reject(new Error('took too long')); }, timeout);
-      waiting = { resolve, reject, again, timer: again() };
+      writing = ''; waiting = { resolve, reject, again, timer: again(), onText };
       inbox.push({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null }); wake?.();
     });
   }
@@ -261,7 +273,8 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
   return {
     // Same arguments and same plan as brain.understand. One at a time, in the order you spoke.
     // Throws when it cannot answer; the agent is then let go and a new one starts with the next thing you say.
-    understand(said, who, now = {}, projects = [], { timeout = 45000 } = {}) { return turn(said, `The user said: "${said}"`, who, now, projects, timeout); },
+    // onReply(text): the reply so far, each time more of it is written (only for an answer Huddle says itself: action "chat").
+    understand(said, who, now = {}, projects = [], { timeout = 45000, onReply = null } = {}) { return turn(said, `The user said: "${said}"`, who, now, projects, timeout, false, onReply); },
     // Something happened with nobody speaking (a goal's session stopped, asked, failed). lines = what happened, in words.
     // → the same kind of plan: "chat" with the words to say to the user, or "none". Any other move is not carried out by the caller.
     happened(lines, who, now = {}, projects = [], { timeout = 60000 } = {}) {
@@ -275,14 +288,30 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
     close: reset,
   };
   // One thing put to the agent, one plan back. One at a time, in order.
-  function turn(said, tail, who, now, projects, timeout, woken = false) {
+  // What can be said aloud of a plan that is still being written: {"action": "chat", "reply": "The first sentence. And th
+  // → { action, reply } with the reply as far as it has come ('' until there is some). null before the action is known.
+  function soFar(text) {
+    const a = /"action"\s*:\s*"([a-z_]+)"/.exec(text); if (!a) return null;
+    const r = /"reply"\s*:\s*"((?:[^"\\]|\\[\s\S])*)/.exec(text);
+    let reply = '';
+    if (r) { let raw = r[1].replace(/\\(u[0-9a-fA-F]{0,3})?$/, ''); try { reply = JSON.parse(`"${raw}"`); } catch { reply = ''; } }
+    return { action: a[1], reply };
+  }
+  function turn(said, tail, who, now, projects, timeout, woken = false, onReply = null) {
       const run = async () => {
         const t0 = Date.now(); opened = []; chatsRead = [];
         try {
           if (!q) await open();
-          const p = plan(await ask(message(tail, who, now, projects), timeout), woken ? '' : said);
+          let first = null, sentence = null; // when the reply's first words, and its first whole sentence, were there
+          const onText = (text) => {
+            const f = soFar(text); if (!f || f.action !== 'chat' || !f.reply) return;
+            if (first === null) first = Date.now() - t0;
+            if (sentence === null && /[.!?](\s|$)/.test(f.reply)) sentence = Date.now() - t0;
+            if (onReply) onReply(f.reply);
+          };
+          const p = plan(await ask(message(tail, who, now, projects), timeout, onText), woken ? '' : said);
           keep(said, p);
-          return { ...p, opened: [...opened], chats: [...chatsRead], ms: Date.now() - t0 }; // chats: the ChatGPT chats it read for this plan
+          return { ...p, opened: [...opened], chats: [...chatsRead], ms: Date.now() - t0, first, sentence }; // chats: the ChatGPT chats it read for this plan
         } catch (e) { reset(); throw e; }
       };
       return (chain = chain.then(run, run));
@@ -295,6 +324,6 @@ if (require.main === module) (async () => {
   const about = require('./map').about();
   const who = sessions.list().slice(0, 40).map(s => ({ kind: 'session', ...s, about: about[s.id]?.about || '' }));
   const c = start({ log: (m) => console.error(m), onRead: (w) => console.error(`reading ${w.name}…`) });
-  for (const said of process.argv.slice(2)) { const p = await c.understand(said, who); console.log(JSON.stringify({ said, action: p.action, to: p.to?.name, reply: p.reply, message: p.action === 'chat' ? undefined : p.message, opened: p.opened, ms: p.ms }, null, 1)); }
+  for (const said of process.argv.slice(2)) { const p = await c.understand(said, who); console.log(JSON.stringify({ said, action: p.action, to: p.to?.name, reply: p.reply, message: p.action === 'chat' ? undefined : p.message, opened: p.opened, ms: p.ms, first: p.first, sentence: p.sentence }, null, 1)); }
   c.close();
 })().catch(e => { console.error(e.message); process.exit(1); });
