@@ -24,7 +24,7 @@
     if (openChoice(m, now)) return 'asking';
     // An answer you haven't opened, unless Huddle read it aloud while you were at the Mac (heard). Stops nagging after a day.
     if (thread && thread.all.some(x => x.status === 'answered' && mine(x) && !x.seen && !x.heard && now - ts(x.answeredAt) < DAY)) return 'answered';
-    if (state === 'working' || (m && ['queued', 'waking', 'held'].includes(m.status) && now - ts(m.createdAt) < STUCK)) return 'working';
+    if (state === 'working' || (m && ['queued', 'waking'].includes(m.status) && now - ts(m.createdAt) < STUCK)) return 'working';
     return null;
   }
   const needsYou = (t) => ['asking', 'failed', 'answered'].includes(t);
