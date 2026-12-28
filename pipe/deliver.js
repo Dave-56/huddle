@@ -104,6 +104,7 @@ function splitTitle(text) {
     if (!m.to.id) { const t = splitTitle(r.text); r.text = t.text; if (t.title && require('./sessions').rename(r.sessionId, t.title)) to = { ...to, name: t.title }; }
     const d = splitDecide(r.text), s = splitSay(d.text); r.text = s.text;
     mailbox.update(id, { to, activity: null, status: 'answered', reply: r.text, say: s.say, ...(d.decide && !m.team && { decide: d.decide }), answeredAt: new Date().toISOString(), resumedAs: r.sessionId, viaCopy: fork });
+    if (fork) require('./copies').leave(m, r.text); // the open session learns what its copy was asked and did
     notify(`${to.name} answered`, r.text.replace(/\s+/g, ' '));
   } catch (e) {
     mailbox.update(id, { status: 'failed', error: String(e.message || e) });

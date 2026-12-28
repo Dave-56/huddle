@@ -55,4 +55,4 @@ When the month's voice is used up, Huddle stops and says so. Click the Huddle ic
 - The code is in `~/Huddle/app`; your messages are in `~/Huddle`. Both stay on your Mac.
 - Quit: right-click the mark in the menu bar, then **Quit Huddle**. Start it again: `cd ~/Huddle/app/menubar && npm start`, or run the install command again.
 - Update: run the install command again.
-- Uninstall: quit Huddle, run `claude mcp remove --scope user huddle` (and `codex mcp remove huddle` / `grok mcp remove huddle` if you use them), delete `~/Huddle/app`, and delete `~/Huddle` if you don't want your message history.
+- Uninstall: quit Huddle, run `claude mcp remove --scope user huddle` (and `codex mcp remove huddle` / `grok mcp remove huddle` if you use them), remove the `copy-note.sh` entry from `hooks` in `~/.claude/settings.json`, delete `~/Huddle/app`, and delete `~/Huddle` if you don't want your message history.
