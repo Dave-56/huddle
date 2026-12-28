@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const BASE = () => (process.env.HUDDLE_VOICE_URL ?? 'https://voice.huddle.uselayer.sh').replace(/\/$/, ''); // "" switches Huddle's own voice off
+const BASE = () => (process.env.HUDDLE_VOICE_URL ?? 'https://voice-production-53a5313e.up.railway.app').replace(/\/$/, ''); // "" switches Huddle's own voice off
 const AHEAD = 2, SPARE_MS = 60000; // passes kept ready while you are talking; one within a minute of running out is not used
 const home = () => process.env.HUDDLE_HOME || path.join(os.homedir(), 'Huddle');
 
