@@ -27,6 +27,7 @@ const row = (w) => w.kind === 'chat'
 function nowLines(now = {}) {
   const lines = [];
   if (now.picked?.length) lines.push(`The user CLICKED these in the dropdown: ${now.picked.join(', ')}. "these", "these two", "both", "them" = exactly these. Never ask which ones when they are clicked.`);
+  if (now.open) lines.push(`The user has "${now.open}" OPEN on their screen right now and is speaking about it. "this", "it", "this one", "this session", "this card" = ${now.open}. Never ask which one they mean.`);
   if (now.last) lines.push(`The user was just talking with: ${now.last}`);
   if (now.heard) lines.push(`Huddle just read out an answer from: ${now.heard}`);
   if (now.link) lines.push(`The last hand-off was: ${now.link}`);

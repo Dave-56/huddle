@@ -41,6 +41,17 @@ settings.seenBase = settings.seenBase || Date.now(); // work finished before thi
 // left alone until chats are connected there (chats), the ⌥ key watcher until it is allowed there (optionKey).
 // An install from before onboarding has neither key, so both stay on as they were.
 if (!fs.existsSync(SETTINGS) && !process.env.HUDDLE_DEV && !process.env.HUDDLE_SNAPSHOT) Object.assign(settings, { onboarded: false, chats: 'off', optionKey: 'off' });
+// ---- what the terminal shows ----
+// One short line per thing that happens (tell), and a red one when something breaks (fail), with what to run when there is
+// a fix. Never what you said: only how many characters. Everything the app used to print (every screen update, word by
+// word) is still there with HUDDLE_DEBUG=1, and in test runs. The record of a voice test is in ~/Huddle/huddle.log and brain.log.
+const DEBUG = !!(process.env.HUDDLE_DEBUG || process.env.HUDDLE_DEV || process.env.HUDDLE_SNAPSHOT || process.env.HUDDLE_SELFTEST);
+const dbg = (...a) => { if (DEBUG) console.log(...a); };
+const RED = process.stdout.isTTY ? ['\x1b[31m', '\x1b[0m'] : ['', ''];
+const clock = () => new Date().toTimeString().slice(0, 8);
+const secs = (ms) => `${(Math.max(0, ms) / 1000).toFixed(1)} s`;
+const tell = (text) => console.log(`${clock()}  ${text}`);
+const fail = (what, why) => console.log(`${clock()}  ${RED[0]}${what} FAILED: ${String(why).split('\n')[0].slice(0, 300)}${RED[1]}`);
 const saveSettings = () => fs.writeFileSync(SETTINGS, JSON.stringify(settings, null, 2));
 let tray, win, bubble, onboard;
 let last = null;           // { id, name, at, reply } — who answered most recently (reply target)
@@ -90,13 +101,14 @@ function deliverNow(m) {
 }
 const NODE_ENV = () => ({ ...process.env, ELECTRON_RUN_AS_NODE: '1', HUDDLE_QUIET: '1' });
 function sendTo(target, text) {
-  if (target.room) { const m = team.start({ from: ME, members: target.room, question: text, job: target.job || null, env: NODE_ENV() }); setTimeout(pushPills, 50); return m; }
+  if (target.room) { tell(`group started: ${target.name}`); const m = team.start({ from: ME, members: target.room, question: text, job: target.job || null, env: NODE_ENV() }); setTimeout(pushPills, 50); return m; }
   const t = sessions.list().find(s => s.id === target.id) || target;
   // A background session stopped on a question: your words are its answer, handed to the session itself (never a copy).
   const w = t.id ? sessions.waiting().get(t.id) : null;
   if (canAnswer(w)) { answerSession(t.id, w, text); return { id: null, to: { id: t.id, name: t.name } }; }
   const m = mailbox.create({ from: ME, to: { id: t.id, name: t.name, cwd: t.cwd, ...(['grok', 'codex'].includes(t.source) && { source: t.source }) }, text });
   deliverNow(m);
+  tell(`sent → ${t.name}`);
   setTimeout(pushPills, 50);
   return m;
 }
@@ -180,7 +192,7 @@ function updateGlance() {
   const tip = [g.needs.length && `Needs you: ${g.needs.join(', ')}`, g.working.length && `Working: ${g.working.join(', ')}`].filter(Boolean).join('\n') || 'Nothing running';
   if (text + tip === glanced) return;
   glanced = text + tip;
-  console.log('glance', JSON.stringify(g));
+  dbg('glance', JSON.stringify(g));
   // The tray item is one picture: a black capsule with the mark and these words (traypill.js). If it can't be drawn,
   // fall back to the plain mark with the words as the tray's own title.
   const title = !text ? '' : g.needs.length ? ` \x1b[33m${text}\x1b[0m` : ` ${text}`;
@@ -242,7 +254,7 @@ function answerSession(id, s, text) {
   answered.add(key); aside.delete(ck);
   showWork({ color: SESSION_COLORS[0], status: `Sending your answer to ${who}`, tag: `You → ${who}`, strength: 0.45, force: true });
   answer.answerJob({ id, jobId: s.jobId, pid: s.pid }, text).then((r) => {
-    console.log('answered', JSON.stringify({ session: s.name, job: s.jobId, queued: !!r.queued }));
+    dbg('answered', JSON.stringify({ session: s.name, job: s.jobId, queued: !!r.queued })); tell(`answer ${r.queued ? 'waiting in Terminal for' : 'sent →'} ${s.name}`);
     if (r.queued) { // a home-folder session: Claude Code starts it only in a terminal window, after you say Yes there. Open that window; your answer is already on the session.
       answered.delete(key); aside.add(ck);
       openInTerminal(`claude attach ${s.jobId}`);
@@ -252,14 +264,14 @@ function answerSession(id, s, text) {
     }
     showWork({ color: GREEN, status: `Sent. ${who} is on it.`, tag: `You → ${who}`, still: true, force: true }); hideBubble(1800);
   }).catch(e => {
-    console.log('answer failed:', e.message);
+    fail('answer', e.message);
     answered.delete(key); aside.add(ck); // back under NEEDS YOU, without popping up again
     showWork({ color: WHITE, status: "Couldn't send your answer", tag: who, text: e.message, still: true, force: true }); hideBubble(8000);
     if (settings.speak) voice.say(`I couldn't send your answer to ${who}. ${e.message}`);
   });
 }
 function decisionForSession(id, s) {
-  const key = waitKey(id, s), f = factsFor(key, id, s), open = { label: 'Open', run: () => openSession(id).catch(e => console.log('open failed:', e.message)) };
+  const key = waitKey(id, s), f = factsFor(key, id, s), open = { label: 'Open', run: () => openSession(id).catch(e => fail('open', e.message)) };
   // Its question, and your answer in your own words: typed in the box on the panel, or said. Open is not an answer, so it is a small link beside × (choice 1 = Open, for ⌥1 and "open it").
   if (canAnswer(s)) return { key, ck: closeKey(id, s), kind: 'job', id, from: s.name, who: { src: 'claude code', name: s.name, dir: f.dir, since: s.since }, title: dctx.clip(plainText(s.needs), 260), body: '', ctx: dctx.rows(f.ctx, f), choices: [open], open: 1 };
   // Its own question is the headline when it wrote one down; a permission prompt's isn't on disk, so that one says what it is.
@@ -273,8 +285,8 @@ function decisionForCleanup(c) {
   const yes = () => {
     tidying.add(key);
     showWork({ color: SESSION_COLORS[0], status: `Cleaning up ${who}`, tag: who, strength: 0.45, force: true });
-    cleanup.remove(c).then(() => { console.log('cleaned', JSON.stringify({ session: c.name, job: c.jobId })); showWork({ color: GREEN, status: `Cleaned up ${who}`, tag: who, still: true, force: true }); hideBubble(1800); })
-      .catch((e) => { console.log('cleanup failed:', e.message); tidying.delete(key); aside.add(key); showWork({ color: WHITE, status: `Couldn't clean up ${who}`, tag: who, text: e.message, still: true, force: true }); hideBubble(8000); if (settings.speak) voice.say(`I couldn't clean up ${who}. Nothing was removed.`); });
+    cleanup.remove(c).then(() => { tell(`cleaned up ${c.name}`); showWork({ color: GREEN, status: `Cleaned up ${who}`, tag: who, still: true, force: true }); hideBubble(1800); })
+      .catch((e) => { fail('cleanup', e.message); tidying.delete(key); aside.add(key); showWork({ color: WHITE, status: `Couldn't clean up ${who}`, tag: who, text: e.message, still: true, force: true }); hideBubble(8000); if (settings.speak) voice.say(`I couldn't clean up ${who}. Nothing was removed.`); });
   };
   return { key, kind: 'cleanup', id: c.id, from: c.name, who: { src: 'claude code', name: c.name, dir: c.dir, since: 0 }, say: `${c.name} is done and its work is merged. Want me to clean it up?`,
     title: 'Done, and its work is merged. Clean it up?', body: 'Its working copy is deleted and it leaves the list. The conversation is kept.',
@@ -294,6 +306,9 @@ function decisions() {
 // asked is said aloud, once, with its question: hold ⌥ to answer it. Nothing opens; it stays under NEEDS YOU either way.
 const HOLD_MS = 90000;
 let focused = null; // key of the question whose row is open in the list
+// The row that is open in the list, and the one that was open when you started talking. Holding ⌥ hides the list, so it is
+// kept from that moment: "this", "it", "this one" are that row, and the brain is told so in plain words (pipe/brain.js nowLines).
+let openRow = null, aboutRow = null; // { id, name }
 function tickDecide() {
   if (decision) {
     const alive = decisions().some(d => d.key === decision.key);
@@ -504,7 +519,7 @@ function tickWork() {
 }
 // ---- voice: hold ⌥, talk, let go; it sends after a short beat ----
 let listening = null, pendingSend = null;
-const toBubble = (ev) => (ev.t !== 'level' && console.log('bubble', JSON.stringify(ev)), bubble) && bubble && !bubble.isDestroyed() && bubble.webContents.send('voice', ev); // pasted text is never logged
+const toBubble = (ev) => (ev.t !== 'level' && dbg('bubble', JSON.stringify(ev)), bubble) && bubble && !bubble.isDestroyed() && bubble.webContents.send('voice', ev); // pasted text is never logged
 // The voice, for the list: whose it is, how much of the month is used, and why it is not there when it is not.
 const voiceState = () => { const c = cloud.state(); return { own: !!live.key(), plan: c.plan, used: c.used, limit: c.limit, why: live.key() ? null : c.why, known: c.known }; };
 // Said on screen when there is no voice. What to do about it is in the list (the Voice line).
@@ -531,7 +546,7 @@ async function finishLive(lv, ev) {
   toBubble({ t: 'state', status: 'Understanding…', mode: 'live', hint: '' });
   const plan = await lv.stop();
   if (my !== routing) return voice.drop(ev.audio); // cancelled while it was working it out
-  console.log('live', JSON.stringify(plan ? { ms: plan.ms, heard: plan.heard, quick: ev.text } : { plan: null, quick: ev.text }));
+  dbg('live', JSON.stringify(plan ? { ms: plan.ms, heard: plan.heard, quick: ev.text } : { plan: null, quick: ev.text }));
   if (plan && plan.heard) { voice.drop(ev.audio); toBubble({ t: 'partial', text: plan.heard }); trace('gemini heard', { ms: plan.ms, chars: plan.heard.length, plain: plan.plain }); return act(plan.heard, plan.action ? plan : null); } // only words: the brain decides
   // No plan from Gemini: the usual way, on the same recording.
   let text = ev.text;
@@ -543,7 +558,28 @@ async function finishLive(lv, ev) {
 const FOLLOW_MS = 5000;
 // What happened to each press of ⌥, one line each in ~/Huddle/huddle.log, so "I held ⌥ and nothing happened" can be looked up
 // afterwards. Times, what Huddle did and why; never what you said (only how many characters). Kept under about 1 MB.
+let micAt = 0; // when the mic last opened, for "heard … · 6.1 s"
+function termLine(ev, m) { // the same events, as the terminal's one line each
+  switch (ev) {
+    case 'mic opening': micAt = Date.now(); return tell(`${m.by === 'key' ? '⌥ down' : m.by === 'follow-up' ? 'mic open (after Huddle spoke)' : 'mic open'}${aboutRow ? ` · row open: ${aboutRow.name}` : ''}`);
+    case 'mic not opened': return tell(`mic not opened: ${m.why}`);
+    case 'mic heard': case 'cut in heard': return tell(m.chars ? `heard (${m.chars} chars) · ${secs(Date.now() - micAt)}` : 'heard nothing');
+    case 'mic failed': return fail('mic', m.msg);
+    case 'mic crashed': return fail('mic', m.msg);
+    case 'cut in': micAt = Date.now(); return tell('you cut in while Huddle spoke');
+    case 'cut in dropped': return tell(`cut in dropped: ${m.why}`);
+    case 'cut in off': return tell(`cutting in is off: ${m.why}`);
+    case 'cancel': return tell(`cancelled: ${m.why}`);
+    case 'speech started': return tell('speaking');
+    case 'nothing said': return fail('voice', m.why);
+    case 'key ready': return m.access === false ? fail('⌥ key', 'turn on Huddle Keys in System Settings → Privacy & Security → Input Monitoring, then restart Huddle') : tell('⌥ key ready');
+    case 'key error': return fail('⌥ key', m.msg === 'permission' ? 'turn on Huddle Keys in System Settings → Privacy & Security → Input Monitoring, then restart Huddle' : m.msg);
+    case 'key helper missing': return tell(m.building ? 'building the ⌥ key helper…' : '⌥ key helper is missing');
+    case 'key helper not built': return fail('⌥ key helper', `${m.msg} → run: sh menubar/keys/build.sh`);
+  }
+}
 function trace(ev, more = {}) {
+  try { termLine(ev, more); } catch {}
   const f = path.join(os.homedir(), 'Huddle', 'huddle.log');
   try { if (fs.statSync(f).size > 1e6) fs.writeFileSync(f, fs.readFileSync(f, 'utf8').slice(-3e5).replace(/^[^\n]*\n/, '')); } catch {}
   try { fs.appendFileSync(f, JSON.stringify({ at: new Date().toISOString(), ev, ...more }) + '\n'); } catch {}
@@ -622,7 +658,8 @@ function startVoice(opts = {}) {
   voice.stopSaying(); talking = false; shown++; if (decision) decision.at = Date.now();
   if (!live.key()) { cloud.fill(); if (!live.can()) { trace('mic not opened', { why: 'no voice: ' + cloud.state().why }); return showNoVoice(); } } // no voice = Huddle does not listen: never the Mac's own voice
   if (opts.hold && (listening || pendingSend)) return trace('mic not opened', { why: listening ? 'the mic is already open' : 'a message is about to send', ...micState() });
-  trace('mic opening', { by: opts.hold ? 'key' : opts.follow ? 'follow-up' : 'other', ...micState() });
+  aboutRow = win && win.isVisible() && openRow ? openRow : null;
+  trace('mic opening', { row: aboutRow?.name, by: opts.hold ? 'key' : opts.follow ? 'follow-up' : 'other', ...micState() });
   if (pendingSend) return cancelVoice('you started talking again before it sent');
   if (listening) return listening.stop();
   win.hide();
@@ -632,8 +669,8 @@ function startVoice(opts = {}) {
   let lv = null;
   // With the brain on, Gemini only HEARS you (fast, and good with names); the brain decides, so it has the thread and can
   // read your sessions. Gemini deciding by itself, with no memory, is kept only for the old understanding step.
-  if (liveOn()) { if (brainOn()) lv = live.hear({ names: hints(), log: (m) => console.log('live', m) });
-    else { const who = whoList(); lv = live.start({ who, now: nowCtx(who), projects: projects.list(sessions.list({ all: true })).slice(0, 40), log: (m) => console.log('live', m) }); } }
+  if (liveOn()) { if (brainOn()) lv = live.hear({ names: hints(), log: (m) => dbg('live', m) });
+    else { const who = whoList(); lv = live.start({ who, now: nowCtx(who), projects: projects.list(sessions.list({ all: true })).slice(0, 40), log: (m) => dbg('live', m) }); } }
   let spoke = false;
   const me = listening = voice.listen((ev) => {
     if (listening !== me) { lv?.cancel(); if (ev.t === 'final') voice.drop(ev.audio); return; } // cancelled (Esc, click, "cancel"): what the mic still hands back is dropped, never acted on
@@ -699,7 +736,7 @@ function startGroups(g) {
       if (m?.id) mailbox.update(m.id, { goal: g.id, group: grp.n }); // so its answer is known to belong to this goal
       g = goals.setGroup(g.id, grp.n, { state: 'working', msg: m?.id || null, startedAt: new Date().toISOString() }, grp.session ? `sent to ${grp.session.name}` : 'a session was started');
     } catch (e) {
-      console.log('goal group failed to start:', e.message);
+      fail('start goal group', e.message);
       g = goals.setGroup(g.id, grp.n, { state: 'failed', note: `Could not start: ${e.message}`.slice(0, 300) }, `could not start: ${e.message}`);
     }
   }
@@ -708,10 +745,10 @@ function startGroups(g) {
 function startGoal(id) {
   let g;
   try { g = startGroups(goals.start(id)); }
-  catch (e) { console.log('goal failed to start:', e.message); toBubble({ t: 'state', status: "Couldn't start it", mode: 'err', hint: e.message }); if (settings.speak) voice.say(`I couldn't start it. ${e.message}`); return hideBubble(5000); }
+  catch (e) { fail('start goal', e.message); toBubble({ t: 'state', status: "Couldn't start it", mode: 'err', hint: e.message }); if (settings.speak) voice.say(`I couldn't start it. ${e.message}`); return hideBubble(5000); }
   const on = g.groups.filter(x => x.state === 'working'), failed = g.groups.filter(x => x.state === 'failed');
   hear(`The user said yes to goal ${g.id}. Huddle started ${on.map(x => `group ${x.n} "${x.title}"`).join(', ') || 'no group'}${failed.length ? `; ${failed.map(x => `group ${x.n} could not start`).join(', ')}` : ''}. The record has the details.`);
-  console.log('goal', JSON.stringify({ id: g.id, started: on.map(x => x.n), failed: failed.map(x => x.n), groups: g.groups.length }));
+  dbg('goal', JSON.stringify({ id: g.id, started: on.map(x => x.n), failed: failed.map(x => x.n), groups: g.groups.length }));
   toBubble({ t: 'partial', text: '' });
   toBubble({ t: 'state', status: on.length ? `Started. ${on.length === 1 ? fname(on[0].title) + ' is' : on.length + ' sessions are'} on it.` : "Couldn't start any of it", mode: on.length ? 'ok' : 'err', hint: '' }); hideBubble(on.length ? 1500 : 5000);
 }
@@ -732,7 +769,7 @@ const quiet = () => !thinking && !mapJob && !boss?.busy() && !listening && !talk
 function tickGoals() {
   if (Date.now() - goalAt < GOAL_TICK) return sayNext();
   goalAt = Date.now();
-  let open = []; try { open = goals.open(); } catch (e) { console.log('goals failed:', e.message); }
+  let open = []; try { open = goals.open(); } catch (e) { fail('goals', e.message); }
   if (!open.length) return sayNext();
   let mail = null, waits = null, list = null; // read once per look, and only what a group needs
   const world = { get mail() { return mail || (mail = mailbox.all()); }, waiting: () => waits || (waits = sessions.waiting()), list: () => list || (list = sessions.list({ all: true })),
@@ -741,13 +778,13 @@ function tickGoals() {
     try {
       const r = goals.check(g, world);
       for (const c of r.patches) g = goals.setGroup(g.id, c.n, c.patch, c.line);
-      if (r.patches.length) console.log('goal', JSON.stringify({ id: g.id, now: r.patches.map(c => `${c.n}:${c.patch.state || 'named'}`) }));
+      if (r.patches.length) dbg('goal', JSON.stringify({ id: g.id, now: r.patches.map(c => `${c.n}:${c.patch.state || 'named'}`) }));
       g = startGroups(g); // a place came free: the next group starts
       // A question that is already up as a card is not said as well; the brain hears of it with the next thing you say.
       for (const e of r.events.filter(e => e.card)) { goals.told(g.id, e.n, e.sig); hear(`${e.line} Huddle shows it to the user as a card.`); }
       const news = r.events.filter(e => !e.card).map(e => e.heard ? { ...e, line: `${e.line} (The user sent that themselves and Huddle already read this answer to them: say only what it changes for the goal, or nothing.)` } : e);
       if (news.length && quiet()) wakeBrain(g, news);
-    } catch (e) { console.log('goal check failed:', g.id, e.message); }
+    } catch (e) { fail('goal check', e.message); }
   }
   sayNext();
 }
@@ -768,7 +805,7 @@ async function wakeBrain(g, events) {
     brainLog({ woke: g.id, events: events.map(e => `${e.n}:${e.kind}`), failed: e.message, ms: Date.now() - t0 });
     reply = plainReport(events.filter(e => !e.heard));
   }
-  try { for (const e of events) goals.told(g.id, e.n, e.sig); } catch (e) { console.log('goal told failed:', e.message); }
+  try { for (const e of events) goals.told(g.id, e.n, e.sig); } catch (e) { fail('goal told', e.message); }
   goalBusy = false;
   if (reply) { toSay.push(reply); while (toSay.length > SAY_MAX) toSay.shift(); }
   sayNext();
@@ -802,6 +839,7 @@ function nowCtx(who) {
   if (last && Date.now() - last.at < 10 * 60000) c.last = n(last);
   if (heard && Date.now() - heard.at < 15 * 60000) c.heard = n(heard);
   if (link && Date.now() - link.at < 60 * 60000) c.link = `${n(link.from)}'s answer was sent to ${n(link.to)}`;
+  if (aboutRow) c.open = aboutRow.name;
   if (decision) c.pending = { text: decisionText() };
   else if (pending?.kind === 'plan') c.pending = { text: `Huddle read back this plan and asked "Go?": "${pending.line}". Yes/no is answer_pending; a different request is a correction (return the corrected full action).` };
   else if (pending?.kind === 'clarify') c.pending = { text: `${pending.text} Combine their answer with the original request and return the FULL action (not answer_pending).` };
@@ -817,9 +855,27 @@ const brainOn = () => (process.env.HUDDLE_BRAIN || settings.brain) !== 'old';
 const hear = (line) => { if (boss) boss.note(line); }; // something the brain did not hear itself: told with the next thing you say
 // One line per thing you said, kept in ~/Huddle/brain.log (on this Mac only): what you said, what the brain made of it,
 // which sessions it opened and how long it took. It is how a voice test is checked afterwards.
-const brainLog = (o) => { console.log('chief', JSON.stringify(o)); try { fs.appendFileSync(path.join(os.homedir(), 'Huddle', 'brain.log'), JSON.stringify({ at: new Date().toISOString(), ...o }) + '\n'); } catch {} };
-const theBoss = () => (boss = boss || chief.start({ log: (m) => console.log('chief', m), onRead: (w) => { if (thinking) toBubble({ t: 'state', status: w.kind === 'history' && w.name === 'your ChatGPT chats' ? 'Searching your ChatGPT chats…' : `Looking into ${fname(w.name)}…`, mode: 'live', hint: '' }); } }));
+const brainLog = (o) => { dbg('chief', JSON.stringify(o));
+  if (o.failed) fail(o.woke ? `brain (report on goal ${o.woke})` : 'brain', /SDK is not installed/.test(o.failed) ? 'its package is not installed → run: npm ci   (in the pipe folder), then restart Huddle. The backup step answers until then.' : o.failed);
+  else if (o.woke) tell(`brain: report on goal ${o.woke}${o.opened?.length ? ` · read ${o.opened.join(', ')}` : ''} · ${secs(o.ms)}`); try { fs.appendFileSync(path.join(os.homedir(), 'Huddle', 'brain.log'), JSON.stringify({ at: new Date().toISOString(), ...o }) + '\n'); } catch {} };
+const theBoss = () => (boss = boss || chief.start({ log: (m) => dbg('chief', m), onRead: (w) => { if (thinking) toBubble({ t: 'state', status: w.kind === 'history' && w.name === 'your ChatGPT chats' ? 'Searching your ChatGPT chats…' : `Looking into ${fname(w.name)}…`, mode: 'live', hint: '' }); } }));
+let thoughtBy = 'brain'; // who worked out the last thing you said, for the terminal: brain / backup step / old step
+// The plan in a few words. Names of sessions, never what was said.
+function planWords(p) {
+  const n = (x) => x ? nameOf(x) : '?';
+  if (p.action === 'chat' && p.reply) return 'answered you';
+  if (p.action !== 'answer_pending' && !p.confident && p.question) return 'not sure, asked you a question';
+  if (p.action === 'answer_pending') return `took it as your answer${p.answer?.kind ? ` (${p.answer.kind})` : ''}`;
+  if (p.action === 'ask') return `ask → ${n(p.to)}`;
+  if (p.action === 'forward') return `forward ${n(p.from)} → ${n(p.to)}`;
+  if (p.action === 'huddle') return `group: ${p.members.map(n).join(', ')}`;
+  if (p.action === 'new') return `new ${p.tool === 'codex' ? 'Codex' : 'Claude Code'} session${p.folder ? ` in ${p.folder.name}` : ''}`;
+  if (p.action === 'start_goal') return `goal ${p.goal?.id || '?'}`;
+  if (p.action === 'handoff') return `hand ${n(p.from)} over to Claude Code`;
+  return String(p.action);
+}
 async function think(said, who, now, places) {
+  thoughtBy = brainOn() ? 'brain' : 'old step';
   if (!brainOn()) return brain.understand(said, who, now, places);
   const t0 = Date.now();
   if (mapJob) await mapJob;
@@ -830,6 +886,7 @@ async function think(said, who, now, places) {
   } catch (e) {
     brainLog({ said, failed: e.message, ms: Date.now() - t0 });
     if (!e.unavailable) throw e;
+    thoughtBy = 'backup step';
     return brain.understand(said, who, now, places);
   }
 }
@@ -848,11 +905,12 @@ async function act(said, ready = null) { // ready = the plan, when the streaming
   const who = whoList();
   const places = projects.list(sessions.list({ all: true })).slice(0, 40);
   try { p = await think(said, who, nowCtx(who), places); }
-  catch (e) { if (my !== routing) return; console.log('brain failed:', e.message); toBubble({ t: 'state', status: "Couldn't work that out", mode: 'err', hint: 'Try again in a moment.' }); if (settings.speak) voice.say("Sorry, I couldn't work that out. Try again."); return hideBubble(4000); }
+  catch (e) { if (my !== routing) return; dbg('brain failed:', e.message); if (thoughtBy !== 'brain') fail(thoughtBy, e.message); /* the brain's own failure is already on its line (brainLog) */ toBubble({ t: 'state', status: "Couldn't work that out", mode: 'err', hint: 'Try again in a moment.' }); if (settings.speak) voice.say("Sorry, I couldn't work that out. Try again."); return hideBubble(4000); }
   finally { if (my === routing) thinking = false; }
   }
   if (my !== routing) return;
-  console.log('plan', JSON.stringify({ said, action: p.action, goal: p.goal?.id, from: p.from?.name, to: p.to?.name, members: p.members.map(x => x.name), job: p.job && { doer: p.job.doer.name, task: p.job.task }, answer: p.answer?.kind, confident: p.confident, q: p.question }));
+  dbg('plan', JSON.stringify({ said, action: p.action, goal: p.goal?.id, from: p.from?.name, to: p.to?.name, members: p.members.map(x => x.name), job: p.job && { doer: p.job.doer.name, task: p.job.task }, answer: p.answer?.kind, confident: p.confident, q: p.question }));
+  tell(`${ready ? 'gemini' : thoughtBy}: ${planWords(p)}${p.opened?.length ? ` · read ${p.opened.join(', ')}` : ''}${p.ms ? ` · ${secs(p.ms)}` : ''}`);
   if (decision && p.action === 'cancel') return putAside();
   const asked = p.action === 'chat' && !!p.reply && p.confident; // a question for Huddle itself: the question you were on stays yours to answer
   if (decision && p.action !== 'answer_pending' && !asked) clearDecision(); // you said something else: do that first, it stays under NEEDS YOU
@@ -867,7 +925,7 @@ async function act(said, ready = null) { // ready = the plan, when the streaming
   pending = null;
   if (p.action === 'cancel') { toBubble({ t: 'state', status: 'Cancelled', mode: '', hint: '' }); return hideBubble(1500); }
   if (p.action === 'paste') { // exact text is pasted in the session itself: Huddle has no text box
-    if (p.to) openSession(p.to.id).catch(e => console.log('open failed:', e.message));
+    if (p.to) openSession(p.to.id).catch(e => fail('open', e.message));
     const line = p.to ? `Opened ${fname(nameOf(p.to))}. Paste it there.` : 'Say which session and I will open it for you to paste.';
     toBubble({ t: 'state', status: line, mode: '', hint: '' }); if (settings.speak) voice.say(line); return hideBubble(4000);
   }
@@ -950,7 +1008,7 @@ async function handoff(from, goal) {
     showWork({ color: SESSION_COLORS[0], status: `Asking ${name} what it filled in…`, tag: `${name} → Claude Code`, strength: 0.45, force: true });
     let report = '';
     try { report = await elsewhere.ask(chat, elsewhere.HANDOFF_ASK, { timeout: 3 * 60000 }); }
-    catch (e) { console.log('handoff report failed:', e.message); report = `(${name} didn't send a report: ${e.message} Work from the chat below, and check the site before trusting anything is saved.)`; }
+    catch (e) { fail('handoff report', e.message); report = `(${name} didn't send a report: ${e.message} Work from the chat below, and check the site before trusting anything is saved.)`; }
     const file = writeHandoff({ name, goal, t, report });
     openInTerminal(`cd ~/Huddle/handoffs && claude --name ${JSON.stringify('handoff from ' + name)} ${JSON.stringify(`Read ${file} and take over this job. Start with your plan in one short paragraph.`)}`);
     toBubble({ t: 'state', status: 'Claude Code has it', mode: 'ok', hint: 'Opened in Terminal with the whole chat.' }); hideBubble(3000);
@@ -1058,19 +1116,19 @@ function buildHelper(dir, appPath) {
   if (!building.has(dir)) building.set(dir, new Promise((ok, no) => execFile('sh', [path.join(__dirname, dir, 'build.sh')], { timeout: 300000 }, (e, _out, err) => {
     building.delete(dir);
     if (e || !fs.existsSync(appPath)) return no(new Error(String(err || e?.message || 'nothing was built').trim().split('\n').pop().slice(0, 200)));
-    console.log(`built ${appPath}`); ok();
+    tell(`built ${path.basename(appPath)}`); ok();
   })));
   return building.get(dir);
 }
 const keys = { started: false, access: null, runs: 0, tick: null }; // access = what HuddleKeys said when it started (true / false); null = not heard yet
 function watchOption() { // may be called again (onboarding's "Check again"): a new watcher replaces the old one's file
   const KEYS = paths.keysApp;
-  if (!fs.existsSync(KEYS) && process.env.HUDDLE_DEV) return console.log(`HuddleKeys not found at ${KEYS}: run menubar/keys/build.sh`); // a test run starts no key watcher it did not already have
+  if (!fs.existsSync(KEYS) && process.env.HUDDLE_DEV) return dbg(`HuddleKeys not found at ${KEYS}: run menubar/keys/build.sh`); // a test run starts no key watcher it did not already have
   if (!fs.existsSync(KEYS)) { // a fresh copy of the repo: build it here, then start. It used to print one line in the terminal and ⌥ did nothing.
     trace('key helper missing', { building: !paths.packaged });
     return void buildHelper('keys', KEYS).then(watchOption).catch((e) => {
       trace('key helper not built', { msg: e.message });
-      console.log(`HuddleKeys not found at ${KEYS} and could not be built (${e.message}): run menubar/keys/build.sh`);
+      
       new Notification({ title: 'Hold ⌥ to talk is not working', body: 'Huddle could not build its key helper. In Terminal, run: sh menubar/keys/build.sh  Then restart Huddle.' }).show();
     });
   }
@@ -1150,14 +1208,14 @@ function restoreWave() {
 // Opening a row makes it who you talk to: hold ⌥ and your words go to it. If it is waiting on you, they are its answer.
 // → what it needs from you, for the row's view: { kind, title, choices } or null.
 ipcMain.handle('focus', (_e, { id, name, reply, room }) => {
-  last = { id, name, at: Date.now(), reply, room };
+  last = { id, name, at: Date.now(), reply, room }; openRow = { id, name };
   const d = decisions().find(x => x.id === id || (x.key.startsWith('m:') && mailbox.get(x.id)?.to.id === id));
   focused = d ? d.key : null;
   if (!d) return null;
   if (d.key !== decision?.key && !listening && !thinking) { if (decision) { hush(); clearDecision(); } decision = { ...d, at: Date.now() }; }
   return { kind: d.kind, title: d.title, choices: d.choices.map(c => c.label) };
 });
-ipcMain.handle('unfocus', () => { focused = null; if (decision) decision.at = Date.now(); });
+ipcMain.handle('unfocus', () => { focused = null; openRow = null; if (decision) decision.at = Date.now(); });
 // Open a session: asleep = resume it in a new Terminal window; open = just bring Terminal forward (never split a live session).
 ipcMain.handle('open-session', (_e, id) => openSession(id));
 async function openSession(id) {
@@ -1203,6 +1261,7 @@ if (paths.packaged && !process.env.HUDDLE_SELFTEST && !app.requestSingleInstance
 app.whenReady().then(() => {
   if (process.env.HUDDLE_SELFTEST) return require('./selftest')(app); // release check: no tray, keys, mic or windows (see selftest.js)
   saveSettings();
+  tell(`Huddle started${DEBUG ? '' : ' · one line per event; HUDDLE_DEBUG=1 npm start prints everything'}`);
   if (app.dock) app.dock.hide();
   tray = new Tray(trayImage());
   tray.setToolTip('Huddle · Hold ⌥ to talk');
@@ -1211,7 +1270,7 @@ app.whenReady().then(() => {
   win.loadFile('index.html');
   win.on('moved', rememberBounds); win.on('resized', rememberBounds);
   win.on('blur',() => { if (!win.webContents.isDevToolsOpened()) { if (win.isVisible()) blurHid = Date.now(); win.hide(); } });
-  win.on('hide', () => { focused = null; if (decision) decision.at = Date.now(); setTimeout(restoreWave, 0); });
+  win.on('hide', () => { focused = null; openRow = null; if (decision) decision.at = Date.now(); setTimeout(restoreWave, 0); });
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   bubble = new BrowserWindow({ ...common, width: BW, height: BH, focusable: false, webPreferences: { preload: path.join(__dirname, 'bubble-preload.js'), contextIsolation: true } });
   startSpeaker();
@@ -1238,7 +1297,7 @@ app.whenReady().then(() => {
   tray.on('right-click', () => tray.popUpContextMenu(Menu.buildFromTemplate([
     { label: 'Read answers aloud', type: 'checkbox', checked: !!settings.speak, click: (i) => { settings.speak = i.checked; saveSettings(); if (!i.checked) { voice.stopSaying(); talking = false; } } },
     { type: 'separator' }, { label: 'Quit Huddle', click: () => app.quit() }])));
-  if (!process.env.HUDDLE_SNAPSHOT && !process.env.HUDDLE_DEV && !fs.existsSync(paths.listenApp)) buildHelper('listen', paths.listenApp).catch(e => console.log(`HuddleListen could not be built (${e.message}): run menubar/listen/build.sh`)); // the mic helper, same story
+  if (!process.env.HUDDLE_SNAPSHOT && !process.env.HUDDLE_DEV && !fs.existsSync(paths.listenApp)) buildHelper('listen', paths.listenApp).catch(e => fail('mic helper', `${e.message} → run: sh menubar/listen/build.sh`)); // the mic helper, same story
   if (!process.env.HUDDLE_SNAPSHOT && settings.optionKey !== 'off') watchOption();
   if (!process.env.HUDDLE_SNAPSHOT) runSetup();
   for (const m of mailbox.all()) if (m.status === 'held') deliverNow(m); // left over from v0.1
@@ -1246,7 +1305,7 @@ app.whenReady().then(() => {
   refreshChats(); setInterval(refreshChats, 15000);
   // The map (pipe/map.js): what each session is about, kept fresh in the background. One short Claude call at a time, only when something moved.
   // It waits its turn while the brain is working something out, and the brain waits for it (think, above).
-  const refreshMap = () => { if (mapJob || thinking || boss?.busy()) return; mapJob = map.refresh().then(n => n && console.log('map', JSON.stringify({ about: n }))).catch(e => console.log('map failed:', e.message)).finally(() => { mapJob = null; }); };
+  const refreshMap = () => { if (mapJob || thinking || boss?.busy()) return; mapJob = map.refresh().then(n => n && dbg('map', JSON.stringify({ about: n }))).catch(e => fail('map', e.message)).finally(() => { mapJob = null; }); };
   setTimeout(refreshMap, 20000); setInterval(refreshMap, 3 * 60000);
   chatgpt.sweep();
   onboard = onboarding.attach({ settings, saveSettings, sessions, mailbox, elsewhere, brain, team, rank, keys, watchOption, refreshChats, showDropdown, sendTo, forward, askChat, whoList, startNew: (message) => sendTo({ ...NEW, name: titleFrom(message) }, message) });
