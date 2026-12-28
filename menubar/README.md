@@ -175,6 +175,8 @@ Say what you want, not where it is: "look at my ChatGPT chats about multiplayer 
 
 `~/Huddle/huddle.log` has one line for each thing that happens to a press of ⌥: `key down`, then `mic opening` or `mic not opened` with the reason in words, then `mic heard` (how many characters, never the words), `key up`, `cancel` with its reason, or `mic crashed` with the error. Look at the lines around the time it happened.
 
+The terminal (`npm start`) prints the same story in short: one line per event (`⌥ down · row open: …`, `heard (87 chars) · 6.1 s`, `brain: answered you · 2.4 s`, `sent → …`) and a red `… FAILED: …` line, with what to run, when something breaks. It never prints what you said. `HUDDLE_DEBUG=1 npm start` prints everything, every screen update included.
+
 Found this way on 12-23: clicking a card's "Type your answer" box made every ⌥ press do nothing, because ⌥ is a typing key there. Now, with nothing typed in the box, holding ⌥ lets the box go and opens the mic. With words typed, ⌥ stays a typing key; Esc or a click elsewhere gives the mic back.
 
 ## Gemini hears, the brain decides
