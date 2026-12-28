@@ -55,22 +55,38 @@ html,body{height:100%}
 .dn{display:flex;flex-direction:column;min-width:0;line-height:1.25}
 .dn b{font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dn span{font-size:12px;color:var(--gray)}
-.dbody{flex:1;overflow-y:auto;padding:12px 16px 8px;-webkit-user-select:text;user-select:text}
-.asked{font-size:13px;color:#3c3a36;padding:9px 12px;border-radius:14px;background:var(--stone);margin-bottom:12px;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
-.asked span{display:block;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--faint);margin-bottom:2px}
-.answer{font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}
-.answer p{margin:0 0 10px} .answer ul{margin:0 0 10px;padding-left:18px} .answer li{margin:0 0 4px}
-.answer h4{margin:14px 0 6px;font-size:15px;letter-spacing:-.03em}
+.dbody{flex:1;overflow-y:auto;padding:10px 16px 8px;font-size:13px;-webkit-user-select:text;user-select:text}
+/* the timeline. Your message: a stone ground that reaches past the text, so every line of text starts on ONE left edge */
+.me{margin:0 -8px 10px;padding:7px 8px;border-radius:10px;background:var(--stone)}
+.answer+.me,.me+.me,.gc+.me{margin-top:14px}
+.lab{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);margin-bottom:1px}
+.via{font-style:normal;letter-spacing:.02em;text-transform:none;color:var(--orange-text);background:var(--orange-bg);border-radius:5px;padding:0 5px;margin-left:6px}
+.mt{white-space:pre-wrap;overflow-wrap:anywhere;color:#3c3a36;line-height:1.45}
+.mt.clamp{max-height:5.8em;overflow:hidden;cursor:pointer;-webkit-mask-image:linear-gradient(180deg,#000 65%,transparent)}
+.mt.clamp.open{max-height:none;-webkit-mask-image:none}
+.dbody>.older{padding:0 0 8px}
+.answer{font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.answer p{margin:0 0 8px}
+.answer ul,.gc-body ul{margin:0 0 8px;padding-left:0;list-style:none}
+.answer li,.gc-body li{display:flex;gap:6px;margin:0 0 3px} .answer li.in,.gc-body li.in{padding-left:14px}
+.mk{flex-shrink:0;color:var(--faint);font-variant-numeric:tabular-nums}
+.answer h4{margin:10px 0 4px;font-size:13.5px;letter-spacing:-.02em}
 .answer b{font-weight:700}
-.answer code{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0;background:var(--stone);padding:1px 5px;border-radius:5px}
+.answer code,.gc-body code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0;background:var(--stone);padding:1px 5px;border-radius:5px}
+.answer pre,.gc-body pre{margin:0 0 8px;padding:7px 8px;border-radius:8px;background:var(--stone);font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0;overflow-x:auto;white-space:pre}
+.answer hr{border:0;height:1px;background:var(--line);margin:10px 0}
+.lnk{color:inherit;cursor:pointer;text-decoration:underline;text-decoration-color:#cfcabd;text-underline-offset:3px} .lnk:hover{text-decoration-color:var(--ink)}
+/* a table in an answer: small, and a wide one scrolls sideways inside the card */
+.tbl{overflow-x:auto;margin:0 0 8px} .tbl table{border-collapse:collapse;font-size:12px;line-height:1.35}
+.tbl th,.tbl td{text-align:left;vertical-align:top;padding:4px 10px 4px 0;border-bottom:1px solid var(--line)}
+.tbl th{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);white-space:nowrap}
 .answer.wait{color:var(--gray)} .answer.err{color:var(--red);margin-bottom:10px}
-hr.turn{border:0;height:1px;background:var(--line);margin:16px 0}
 /* Open session: not an answer, so a quiet link */
 .link{margin-left:auto;flex-shrink:0;padding:2px 4px;border:0;background:none;color:var(--gray);font-size:12px;text-decoration:underline;text-decoration-color:#cfcabd;text-underline-offset:3px;-webkit-app-region:no-drag}
 .link:hover{color:var(--ink);text-decoration-color:var(--ink)}
 /* what it needs from you: the question, then the answers it offered */
-.q{margin:0 12px;flex-shrink:0;padding:9px 12px;border-radius:10px;background:var(--orange-bg);display:flex;flex-direction:column;gap:3px;font-size:13.5px;line-height:1.4}
-.q span{color:var(--orange-text);font-size:12.5px}
+.q{margin:0 8px;flex-shrink:0;padding:8px;border-radius:10px;background:var(--orange-bg);display:flex;flex-direction:column;gap:3px;font-size:13px;line-height:1.4;max-height:38%;overflow-y:auto;-webkit-user-select:text;user-select:text}
+.q span{color:var(--orange-text);font-size:12px}
 
 /* the group chat inside a huddle's detail: one bubble per message, coloured edge = which session */
 .who-said{margin-top:8px;font-size:13px;color:var(--gray)}
@@ -84,7 +100,7 @@ hr.turn{border:0;height:1px;background:var(--line);margin:16px 0}
 .gc-head .to{color:var(--gray)}
 .gc-body{font-size:14px;line-height:1.5;max-height:6.2em;overflow:hidden;-webkit-mask-image:linear-gradient(180deg,#000 70%,transparent)}
 .gc-msg.open .gc-body{max-height:none;-webkit-mask-image:none}
-.gc-body p{margin:0 0 6px} .gc-body ul{margin:0 0 6px;padding-left:16px}
+.gc-body p{margin:0 0 6px}
 
 @media(max-width:340px){.hint,.r .t{display:none}}
 .icon{width:26px;height:26px;border:0;border-radius:50%;background:none;color:var(--gray);display:flex;align-items:center;justify-content:center;flex-shrink:0}

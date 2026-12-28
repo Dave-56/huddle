@@ -41,16 +41,8 @@ const VERB = { sent: 'sent', queued: 'sending', waking: 'thinking…', held: 'se
 // Plain one-glance text: no markdown, no newlines.
 const plain = (t) => String(t ?? '').replace(/```[\s\S]*?```/g, ' ').replace(/`([^`]*)`/g, '$1').replace(/\*\*([^*]+)\*\*/g, '$1')
   .replace(/^\s*(#+|[-*]|\d+\.)\s+/gm, '').replace(/\s+/g, ' ').trim();
-// Tiny safe markdown: escape first, then paragraphs, bullets, headings, **bold**, `code`.
-function md(t) {
-  const inline = (x) => esc(x).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
-  return String(t ?? '').trim().split(/\n{2,}/).map(block => {
-    const lines = block.split('\n');
-    if (lines.every(l => /^\s*([-*]|\d+\.)\s+/.test(l))) return '<ul>' + lines.map(l => `<li>${inline(l.replace(/^\s*([-*]|\d+\.)\s+/, ''))}</li>`).join('') + '</ul>';
-    if (/^#+\s/.test(block)) return `<h4>${inline(block.replace(/^#+\s+/, ''))}</h4>`;
-    return `<p>${lines.map(inline).join('<br>')}</p>`;
-  }).join('');
-}
+// Answers are drawn with the small markdown in timeline.js (tables, lists, code, links).
+const { md, merge, noNeeds } = window.timeline;
 let acts = [], threads = [];
 // One row per session: its latest message. Everything with that session = the thread.
 const { group } = window.rank;
@@ -128,21 +120,35 @@ function renderList() {
 
 $('brand').innerHTML = huddleMark(22) + 'Huddle';
 
-// Detail view: what you asked it and what it said, newest at the bottom. Messages sent through Huddle, then the session's own
-// latest turn if that's newer (work you gave it in its own window).
-let own = null; // { id, ask, askAt, doing, text, at, stopped, state, needs } of the open row
+// Detail view: the session itself, as ONE timeline. Its own newest messages (what you typed, then its whole answer), oldest
+// first, newest at the bottom. What went to it through Huddle sits in the same list at its own time, tagged "via Huddle".
+// Under the list: what it needs from you now, in the row's own words, and the key to hold.
+const FIRST = 6, MORE = 6; // messages shown on opening, and added by "Earlier"
+let own = null; // { id, ask, askAt, doing, text, at, stopped, state, needs, items, earlier } of the open row
+let want = FIRST, wide = new Set(); // how many of its messages are asked for; your long messages you clicked open
 async function openDetail(key) {
   const t = group(acts).find(x => x.key === key) || group(acts).find(x => x.all.some(m => m.id === key)); // key or a message id (from a notification)
   const k = t ? t.key : key;
   if (!t && !team.some(s => s.id === k) && !chats.some(c => c.id === k)) return;
-  openAct = k; own = null; if (t) t.all.forEach(m => !m.seen && ['answered', 'failed'].includes(m.status) && api.seen(m.id));
+  openAct = k; own = null; want = FIRST; wide = new Set(); if (t) t.all.forEach(m => !m.seen && ['answered', 'failed'].includes(m.status) && api.seen(m.id));
   await loadOwn(k); if (openAct !== k) return;
-  fillDetail(); $('detail').hidden = false;
+  $('dQ').hidden = true; fillDetail(); $('detail').hidden = false;
   requestAnimationFrame(() => ($('dBody').scrollTop = $('dBody').scrollHeight));
 }
-async function loadOwn(k) { const r = team.some(s => s.id === k) ? await api.turn(k).catch(() => null) : null; if (openAct === k) own = r && { id: k, ...r }; }
+async function loadOwn(k) { const r = team.some(s => s.id === k) ? await api.turn(k, want).catch(() => null) : null; if (openAct === k) own = r && { id: k, ...r }; }
 function closeDetail() { openAct = own = null; $('detail').hidden = true; api.unfocus(); }
 let filled = ''; // what's on screen: only redrawn when it changes, so your place and selection stay put
+// One message of the timeline. Yours: who and when on a small line, then your words (a long one is cut to a few lines; click it).
+// Its answer: whole, never cut.
+function itemHtml(x, i) {
+  if (x.who === 'you') {
+    const id = `${x.at}:${i}`, long = x.text.length > 420 || x.text.split('\n').length > 6;
+    return `<div class="me"><span class="lab">${esc(x.from || 'You')}${x.at ? ' · ' + ago(x.at) : ''}${x.via ? '<i class="via" title="Sent through Huddle, not typed in the session">via Huddle</i>' : ''}</span><div class="mt${long ? ' clamp' + (wide.has(id) ? ' open' : '') + `" data-id="${id}" title="Click to read it all` : ''}">${esc(x.text.trim())}</div></div>`;
+  }
+  if (x.who === 'wait') return `<div class="answer wait" title="Its newest step. The answer appears here when it finishes.">${esc(String(x.text).replace(/[….\s]+$/, ''))}…</div>`;
+  if (x.who === 'err') return `<div class="answer err">${esc(x.text)}</div>`;
+  return `<div class="answer">${md(x.text)}</div>` + (x.rounds ? groupChat(x.rounds, x.room || []) : '');
+}
 function fillDetail() {
   const t = group(acts).find(x => x.key === openAct) || null, s = team.find(x => x.id === openAct) || chats.find(x => x.id === openAct);
   if (!t && !s) return closeDetail();
@@ -151,32 +157,46 @@ function fillDetail() {
   const mineNewer = own && !inFlight && Math.max(own.at || 0, own.askAt || 0) > mAt ? own : null;
   const last = t && t.all.slice().reverse().find(x => x.status === 'answered');
   const busy = mineNewer && mineNewer.state === 'working', when = mineNewer ? (busy ? 0 : mineNewer.at || mineNewer.askAt) : mAt || ts(s?.lastActive);
-  const verb = !mineNewer ? (m ? VERB[m.status] || m.status : '') : busy ? 'working' : mineNewer.state === 'waiting' ? 'waiting for you' : mineNewer.stopped ? 'stopped' : 'done';
+  const waiting = mineNewer ? mineNewer.state === 'waiting' : s?.state === 'waiting', needs = waiting ? own?.needs || s?.needs || '' : '';
+  const verb = !mineNewer ? (waiting ? 'waiting for you' : m ? VERB[m.status] || m.status : '') : busy ? 'working' : waiting ? 'waiting for you' : mineNewer.stopped ? 'stopped' : 'done';
   $('dHead').innerHTML = `<button class="icon back" id="dBack" aria-label="Back"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
     ${tile(room ? 'group' : sourceOf(who), 32)}<span class="dn"><b>${esc(who.name)}</b><span>${[sourceLabel(room ? 'group' : sourceOf(who)), verb, when ? ago(when) : ''].filter(Boolean).join(' · ')}</span></span>${room ? '' : `<button class="link" id="dOpen" type="button">Open ${isChat(who) ? 'chat' : 'session'}</button>`}`;
   $('dBack').onclick = closeDetail;
-  const turns = t ? t.all.map(x => `<div class="asked"><span>You · ${ago(Date.parse(x.createdAt))}</span>${esc(plain(x.text))}</div>` +
-    (['answered', 'asking'].includes(x.status) ? `<div class="answer">${md(x.reply)}</div>` + (x.rounds ? groupChat(x.rounds, x.room || []) : '') : x.status === 'failed' ? `<div class="answer err">${esc(x.error)}</div>` : `<div class="answer wait">${esc(x.activity || 'Thinking')}…</div>`)) : [];
-  if (mineNewer) turns.push((own.ask ? `<div class="asked"><span>You${own.askAt ? ' · ' + ago(own.askAt) : ''}</span>${esc(own.ask.length > 600 ? own.ask.slice(0, 600) + '…' : own.ask)}</div>` : '') +
-    (busy ? `<div class="answer wait">${esc(own.doing || 'Thinking')}…</div>` : own.state === 'waiting' ? `<div class="answer">${md(own.needs)}</div>` : own.text ? `<div class="answer">${md(own.text)}</div>` : `<div class="answer wait">${own.error ? 'It hit an error before it finished.' : 'Stopped before it finished.'}</div>`));
-  const html = turns.join('<hr class="turn">');
+  // The session's own conversation. A session whose file can't be read that way still shows its latest turn.
+  const mine = own?.items || (own && (own.ask || own.text) ? [own.ask && { who: 'you', text: own.ask, at: own.askAt || 0 }, own.text && { who: 'it', text: own.text, at: own.at || 0, done: true }].filter(Boolean) : []);
+  const list = merge(mine, t ? t.all : [], own?.earlier || 0);
+  const tail = () => list[list.length - 1];
+  if (busy) { // what it wrote between steps is not its answer yet: its newest step stands there instead
+    if (tail()?.who === 'it' && !tail().done && !tail().mail) list.pop();
+    if (tail()?.who !== 'wait') list.push({ who: 'wait', text: own.doing || 'Thinking' });
+  } else if (own && !inFlight && !waiting && (own.stopped || own.error) && tail() && !tail().mail && !(tail().who === 'it' && tail().done)) list.push({ who: 'wait', text: own.error ? 'It hit an error before it finished' : 'Stopped before it finished' });
+  if (needs && tail()?.who === 'it') list[list.length - 1] = { ...tail(), text: noNeeds(tail().text) || tail().text }; // the box below says it
+  const html = (own?.earlier ? `<button class="older" id="dMore" title="Show ${Math.min(MORE, own.earlier)} earlier messages">Earlier · ${own.earlier}<span>›</span></button>` : '') + list.map(itemHtml).join('');
   if (html !== filled || !$('dBody').childElementCount) {
-    const body = $('dBody'), atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
-    body.innerHTML = filled = html; if (atEnd) body.scrollTop = body.scrollHeight;
+    const body = $('dBody'), fromEnd = body.scrollHeight - body.scrollTop, atEnd = fromEnd - body.clientHeight < 40;
+    body.innerHTML = filled = html; if (atEnd) body.scrollTop = body.scrollHeight; else if (grew) body.scrollTop = body.scrollHeight - fromEnd; // "Earlier" adds above: what you were reading stays put
+    grew = false;
     body.querySelectorAll('.gc-msg').forEach(el => { el.onclick = () => el.classList.toggle('open'); });
+    body.querySelectorAll('.mt.clamp').forEach(el => { el.onclick = () => { if (String(getSelection())) return; el.classList.toggle('open') ? wide.add(el.dataset.id) : wide.delete(el.dataset.id); }; });
+    body.querySelectorAll('a.lnk').forEach(el => { el.onclick = () => api.openLink(el.dataset.href); });
+    if ($('dMore')) $('dMore').onclick = async () => { const k = openAct; want += MORE; grew = true; await loadOwn(k); if (openAct === k) fillDetail(); };
   }
+  // What it needs from you now: the same words as its row in the list, whole.
+  const box = (title, choices) => { $('dQ').hidden = !title; $('dQ').innerHTML = title ? `<b>${esc(title)}</b>${choices && choices.length > 1 ? `<span>${choices.map(esc).join(' · ')}</span>` : ''}` : ''; };
+  if (needs) box(needs); else if (!$('dQ').dataset.key || $('dQ').dataset.key !== openAct) box('');
+  $('dQ').dataset.key = openAct;
   // Hold ⌥ now talks to this one. If it is waiting on you, main.js hands back what it needs: your words are its answer.
-  const key = openAct, waiting = mineNewer ? mineNewer.state === 'waiting' : s?.state === 'waiting';
+  const key = openAct;
   const f = last ? { id: last.to.id, name: last.to.name, reply: mineNewer?.text || last.reply, room: last.room } : s ? { id: s.id, name: s.name, reply: own?.text || '' } : null;
   if (f) api.focus(f).then((q) => {
     if (openAct !== key) return;
-    const ask = q && ['room', 'answer', 'cleanup'].includes(q.kind); // a session's own question is already the last thing in the view
-    $('dQ').hidden = !ask;
-    $('dQ').innerHTML = ask ? `<b>${esc(q.title)}</b>${q.choices.length > 1 ? `<span>${q.choices.map(esc).join(' · ')}</span>` : ''}` : '';
+    const ask = q && ['room', 'answer', 'cleanup'].includes(q.kind); // a question Huddle holds for you; a session's own question is `needs`
+    if (ask) box(q.title, q.choices); else box(needs);
     $('dTalkText').textContent = q?.kind === 'session' ? 'It is waiting in its own window: open the session' : q || waiting ? 'Hold and answer' : `Hold and talk to ${first(who.name)}`;
   }).catch(() => {});
   if ($('dOpen')) $('dOpen').onclick = () => api.openSession(who.id).catch(e => $('dBody').insertAdjacentHTML('afterbegin', `<div class="answer err">${esc(why(e))}</div>`));
 }
+let grew = false; // "Earlier" was just clicked
 
 // The group chat itself: what each session said, then how each answered the other. Colour = that session
 // (same blue / purple as the wave). Long messages are cut to a few lines; click one to read it all.

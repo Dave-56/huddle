@@ -183,7 +183,7 @@ const obReply = { boot: () => ({ share: logic.shareLine(ob.share ? 'https://exam
   found: () => logic.found(ob.sessions || []), tools: () => ob.detected || [], chats: () => ob.chats, connect: () => ob.chats, voice: () => ob.voice, allow: () => ob.voice,
   suggest: () => ob.sug, run: () => ob.run, 'run-state': () => ob.run };
 for (const ch of ['boot', 'found', 'tools', 'step', 'answers', 'chats', 'connect', 'voice', 'allow', 'pane', 'suggest', 'run', 'run-state', 'run-reset', 'finish', 'close']) ipcMain.handle('onboard-' + ch, () => (ob.hang === ch ? never : obReply[ch] ? obReply[ch]() : null));
-for (const ch of ['team', 'activity', 'elsewhere', 'turn', 'seen', 'focus', 'unfocus', 'open-session', 'reset-position', 'hide', 'bubble-expand', 'voice-cancel', 'onboard-left', 'onboard-open', 'voice', 'voice-key', 'voice-get-key', 'voice-upgrade', 'link', 'link-retry']) ipcMain.handle(ch, (_e, ...a) => (reply[ch] ? reply[ch](...a) : null));
+for (const ch of ['team', 'activity', 'elsewhere', 'turn', 'open-link', 'seen', 'focus', 'unfocus', 'open-session', 'reset-position', 'hide', 'bubble-expand', 'voice-cancel', 'onboard-left', 'onboard-open', 'voice', 'voice-key', 'voice-get-key', 'voice-upgrade', 'link', 'link-retry']) ipcMain.handle(ch, (_e, ...a) => (reply[ch] ? reply[ch](...a) : null));
 let bubbleWin = null;
 ipcMain.handle('bubble-size', (_e, h) => { if (bubbleWin) bubbleWin.setContentSize(BW, Math.max(60, Math.min(Math.ceil(h), 620))); }); // as main.js sizes it
 
