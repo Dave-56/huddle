@@ -21,7 +21,7 @@ module.exports = {
   copyright: 'Huddle',
   directories: { output: 'dist', buildResources: 'build' },
   // app.asar: the menu-bar app only. No tests, no build files, no helper sources.
-  files: ['package.json', '*.js', '*.html', '*.css', 'fonts/**', '!*-test.js', '!ui-shots.js', '!electron-builder.config.js'],
+  files: ['package.json', '*.js', '*.html', '*.css', 'fonts/**', '!*-test.js', '!aec-check.*', '!ui-shots.js', '!electron-builder.config.js'],
   // Outside app.asar, because other programs run them: Claude Code starts pipe/server.js, `open` starts the helpers.
   extraResources: [{ from: 'build/stage/pipe', to: 'pipe', filter: ['*.js', 'package.json'] }],  // → Contents/Resources/pipe
   extraFiles: [{ from: 'build/stage/helpers', to: 'Helpers', filter: ['**/*'] }],               // → Contents/Helpers/*.app
@@ -47,7 +47,7 @@ module.exports = {
     extendInfo: {
       LSUIElement: true,                                          // menu-bar app: no Dock icon
       NSAppleEventsUsageDescription: 'Huddle sends your messages to chats open in your browser and opens sessions in Terminal.',
-      NSMicrophoneUsageDescription: 'Huddle listens while you hold Option and talk to your sessions.',
+      NSMicrophoneUsageDescription: 'Huddle listens when you talk to it: hands-free, and when you talk over its voice.',
     },
   },
   dmg: { sign: false, title: 'Huddle ${version}' },

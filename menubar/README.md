@@ -152,29 +152,28 @@ Test: `follow-test.js` (the real app, a made-up mic, speaker and brain; it never
 
 ## Cutting in: talk over Huddle and it stops
 
-While Huddle speaks, just start talking. It stops and listens; when you stop, your words go to the brain like anything you say. No key. Holding ⌥ still cuts it off too.
+While Huddle speaks, just start talking. It stops and listens; when you stop, your words go to the brain like anything you say. No key. Holding ⌥ still cuts it off too. It works on speakers: the mic does not hear Huddle (above).
 
-- How: while Gemini reads a line, the mic is open and its sound goes to that same connection (`pipe/live.js` speak). Gemini says when you start talking (about 0.3 s in, measured with a spoken clip) and hands over your words when you stop.
-- **On speakers the mic can hear Huddle itself.** Huddle notices (the "words" are the start of its own line), says the line again, and leaves cutting in off until it is restarted. `~/Huddle/huddle.log` then has `cut in off`. With headphones this does not happen.
-- Off: `"cutIn": "off"` in `~/Huddle/menubar.json`.
+- How: while Gemini reads a line, the open mic's sound goes to that same connection (`pipe/live.js` speak). Gemini says when you start talking (about 0.3 s in, measured with a spoken clip) and hands over your words when you stop.
+- Needs Gemini as the voice. Off: `"cutIn": "off"` in `~/Huddle/menubar.json`.
 - `~/Huddle/huddle.log`: `cut in`, `cut in heard` (ms, characters), `cut in dropped`.
 
 Tests: `node ../pipe/live-cut-test.js` (offline, the message order real calls gave) and `cutin-test.js` (the real app, a made-up Gemini voice, mic and brain; no sound, never takes the keyboard).
 
-## A mic that does not hear Huddle (not used yet)
+## One open mic that does not hear Huddle
 
-The hidden window that plays Huddle's voice (`speaker.html`) can also be the mic, with Chromium's echo cancelling on (`ears.js`). The same program then plays and listens, so it can take its own sound out of what the mic picks up: the way to talk over Huddle on speakers. Nothing uses it yet; hold ⌥, hands-free and cutting in still go through `listen/HuddleListen.app`.
+The hidden window that plays Huddle's voice (`speaker.html`) is also the mic, with Chromium's echo cancelling on (`ears.js`). The same program plays and listens, so it takes its own sound out of what the mic picks up: on speakers you can talk over Huddle and only you are heard. Hands-free and cutting in use this mic. Hold ⌥ still listens through `listen/HuddleListen.app`.
 
 - It gives 16-bit, 16 kHz sound, 0.1 s at a time: what `pipe/live.js` takes.
-- macOS asks for microphone access for Huddle itself, once (run from source: for "Electron" or the terminal). Refused → the reason comes back in words.
-- Read in Chromium's source for Electron 33 (Chromium 130): all sound the app plays to the output device is the echo canceller's reference, on by default on macOS.
+- macOS asks for microphone access for Huddle itself, once (run from source: for "Electron" or the terminal). Refused → hands-free ends and the wave says why; hold ⌥ still works.
+- Huddle's voice is played the way a call's far side is played (through a WebRTC connection from the page to itself), and the mic's gain control is off. Both because of what was measured.
 - **Measured 12-28 on the laptop's speakers** (`aec-check.js`, how much of Huddle's voice echo cancelling takes out of the mic):
-  - played as a call's far side (through a WebRTC connection to the same page): **29.6 dB**, and 31.1 dB with Chromium's older canceller. What is left is quieter than the room. This is the way to play.
-  - played straight out, as Huddle plays today: 17.6 dB with echo cancelling alone. With noise suppression and gain control also on, an earlier run measured only 3.9 dB (the gain control turns the leftover back up). The older canceller takes out nothing this way (0.1 dB).
+  - played as a call's far side: **29.6 dB**, and 31.1 dB with Chromium's older canceller. What is left is quieter than the room.
+  - played straight out, as Huddle played before: 17.6 dB with echo cancelling alone. With noise suppression and gain control also on, an earlier run measured only 3.9 dB (the gain control turns the leftover back up). The older canceller takes out nothing this way (0.1 dB).
   - played by an audio element: 17.0 dB.
-  - Not measured: your own voice over Huddle's (that it comes through, and that Gemini takes only it for you talking).
+- **Not measured:** your own voice over Huddle's on speakers (that it comes through whole, and that Gemini takes only it for you talking), and how the voice sounds played this way.
 - Test: `npx electron ears-test.js --user-data-dir=$(mktemp -d)` (Chromium's made-up mic: no real mic, no sound, no question from macOS, never takes the keyboard).
-- The real-sound check: `npx electron aec-check.js --play`. It plays one short Huddle line six times (about 45 s): mic raw, then echo cancelling with the line played three ways (straight out, by an audio element, as a call's far side), then two of those with Chromium's older echo canceller. It prints how much of Huddle's voice each way takes out. Nothing the mic picks up is kept. Without `--play` it only says what it would do.
+- The real-sound check: `npx electron aec-check.js --play`. It plays one short Huddle line six times (about 45 s) and prints how much of Huddle's voice each way of playing takes out. Nothing the mic picks up is kept. Without `--play` it only says what it would do.
 
 ## Context from your ChatGPT chats
 
@@ -188,17 +187,19 @@ Say what you want, not where it is: "look at my ChatGPT chats about multiplayer 
 
 ## Hands-free
 
-Hold ⌥ once and say something. From then on the mic stays open: Huddle answers, then listens again, and you just talk. No key.
+Hold ⌥ once and say something. From then on one mic is open: Huddle answers, you answer, you can talk over it. No key.
 
-- **To stop:** say you are done in any words ("okay Huddle, close", "that's all", "we're good, thanks"), or click the wave. The plain phrases are caught at once; anything else is understood by the brain.
-- **It closes by itself** after 5 minutes with nothing said. `"handsFreeIdleMin": 20` in `~/Huddle/menubar.json` changes that; `0` means never.
+- **To stop:** say so ("okay Huddle, close", "that's all", "we're done": the brain understands what you mean), or click the wave. It also closes by itself after 5 minutes of nothing said (`"handsFreeIdleMin"`, 0 = never).
 - **Off:** right-click the menu bar icon and untick "Keep listening after I speak", or `"handsFree": "off"`. Then every sentence needs ⌥ held, as before.
-- **Huddle does not hear itself.** The mic is closed whenever Huddle speaks and opens again a beat after the sound is over. If Huddle has something to say while you are in the middle of a sentence, it waits until you are done. While it speaks you can still cut in (below).
-- **Talk that is not for Huddle** (someone else in the room, a phone call) is ignored: the brain returns "none" and nothing happens. When it cannot tell, it takes it as said to Huddle.
-- **A short pause ends your turn** (1.5 seconds). Holding ⌥ and letting go sends at once.
-- **Quiet costs no voice minutes.** Gemini is connected only once the Mac itself hears words.
-- **Known limit:** while you are quiet the mic is reopened every 8 seconds, and a word said in that instant can be clipped.
-- `~/Huddle/huddle.log`: `hands-free on`, `hands-free off` with the reason. Check: `hands-free-test.js` (the real app, a made-up mic, speaker and brain).
+- **The mic is never closed because Huddle talks**, and it is not restarted while you are quiet, so a short answer straight after Huddle's question ("yes") is not clipped. (Before 12-28 the mic was shut while Huddle spoke and reopened every 8 s; an answer was once heard as "Still".)
+- If Huddle has something to say while you are in the middle of a sentence, it waits until you are done.
+- **Quiet costs no voice minutes.** Gemini is connected only when the mic gets louder than the room for 0.2 s, and is given the 2.5 s from before. Gemini then says whether that was you talking, what you said, and when you stopped (`pipe/live.js` listen). A sound that is not speech: closed after 4 s, nothing happens.
+- ⌥ during hands-free: it stops Huddle talking; letting go sends what you said at once.
+- Needs Gemini as the voice and the speaker window (`"streamVoice"` not off); otherwise `hands-free not on` is logged with the reason and ⌥ works as before.
+- Session names are spelled by Gemini's plain transcript here (hold ⌥ gives Gemini the list of names; this way does not).
+- `~/Huddle/huddle.log`: `hands-free on`, `mic open` (once), `you started`, `you stopped` (ms, characters), `mic closed` and `hands-free off` with the reason.
+- Checks: `hands-free-test.js` (the real app, a made-up mic, Gemini, speaker and brain) and `node ../pipe/live-listen-test.js` (offline). Checked with real Gemini calls 12-28, a clip fed in as the mic, no sound: "Yes." and a sentence were heard whole, about 1 s after the words ended; silence and noise gave nothing.
+- **Not yet tried with a real voice on real speakers.**
 
 ## "I held ⌥ and nothing happened"
 

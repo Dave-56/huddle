@@ -45,13 +45,5 @@ const cutting = (ev) => ({ onCutIn: () => ev.push('cut'), onHeard: (t) => ev.pus
   s.say({ setupComplete: {} }); s.say(audio()); s.say({ voiceActivity: { type: 'ACTIVITY_START' } }); s.say({ serverContent: { turnComplete: true } });
   ok('cutting in off: read to the end and closed', !s.sent[0].setup.inputAudioTranscription && ev.join() === 'audio 480,end ok' && s.closed, ev);
 
-  // 6. was it Huddle's own voice?
-  const LINE = 'The landing page is done and the tests pass. Two things are left before launch.';
-  ok('the start of its own line is an echo', live.echo(LINE, 'The landing') && live.echo(LINE, 'the landing page is'));
-  ok('your words are not', !live.echo(LINE, 'Stop.') && !live.echo(LINE, 'wait what about the footer') && !live.echo(LINE, 'the footer'));
-  ok('nothing heard is not an echo', !live.echo(LINE, ''));
-  const KROS = "It's for testing KrosAI: log in at cockpit dot krosai dot com, then do the identity check.";
-  ok('its own line misheard is still an echo ("KrosAI" came back as "cross")', live.echo(KROS, 'cross') && live.echo(KROS, "it's for testing cross"));
-  ok('your short words over that line are not', !live.echo(KROS, 'stop') && !live.echo(KROS, 'wait') && !live.echo(KROS, 'no') && !live.echo(KROS, 'okay thanks'));
   console.log(fails ? `${fails} FAILED` : 'all passed'); process.exit(fails ? 1 : 0);
 })();
