@@ -17,7 +17,7 @@ function listen(onEvent, opts = {}) {
   fs.writeFileSync(out, '');
   // `open` makes HuddleListen its own app, so macOS asks for mic + speech permission for it once.
   // hold mode (push-to-talk): never stop on a pause; the key release stops it.
-  const extra = opts.hold ? ['--silence', '600'] : [];
+  const extra = opts.hold ? ['--silence', '600'] : opts.silence ? ['--silence', String(opts.silence)] : []; // opts.silence: seconds of quiet that end it (hands-free: shorter than the helper's own 2.5)
   const audio = out.replace(/\.jsonl$/, '.caf');
   extra.push('--audio', audio);
   if (opts.hints?.length) { fs.writeFileSync(out + '.hints', opts.hints.join('\n')); extra.push('--hints', out + '.hints'); }
