@@ -136,10 +136,10 @@ const VOICE = 'You are a text-to-speech voice. Each message holds one line betwe
 const asLine = (text) => `Read this line aloud exactly:\n"""${String(text).replace(/"""/g, '"')}"""`;
 const CUT_MS = 25000; // you cut in and Gemini never said you stopped: give up after this long
 function speak(text, { onAudio = () => {}, onEnd = () => {}, onCutIn = null, onHeard = () => {}, timeout = 5000, dial = connect, log = () => {} } = {}) {
-  let ws = null, ready = false, over = false, told = false, cut = false, got = 0, timer = null, wrote = '', mine = true, heardBytes = 0;
+  let ws = null, ready = false, over = false, told = false, cut = false, got = 0, timer = null, wrote = '', mine = true, heardBytes = 0, endedAt = 0;
   const tell = (err) => { if (told) return; told = true; clearTimeout(timer); onEnd(err || null); };
   const count = () => { if (!mine && ws) cloud.used(got / 48000 + heardBytes / 32000); }; // Huddle's own voice: the seconds it spoke, and heard you over it
-  const end = (err) => { if (over) return; over = true; clearTimeout(timer); count(); try { ws?.close(); } catch {} if (err) log(`voice: ${err.message}`); if (cut) return onHeard(wrote.trim()); tell(err); };
+  const end = (err) => { if (over) return; over = true; clearTimeout(timer); count(); try { ws?.close(); } catch {} if (err) log(`voice: ${err.message}`); if (cut) return onHeard(wrote.trim(), endedAt ? Date.now() - endedAt : null); tell(err); }; // ms since Gemini said you stopped (null: it never did)
   const said = () => (onCutIn ? tell(null) : end(null)); // all of it is here: with cutting in, the connection stays to hear you while it plays
   if (!can()) { setTimeout(() => end(new Error('no voice')), 0); return { stop() { over = true; }, hear() {} }; }
   const t0 = Date.now(), quiet = () => { clearTimeout(timer); timer = setTimeout(() => (got ? said() : end(new Error(`no sound in ${timeout} ms`))), timeout); }; // sound stopped coming: what came was said
@@ -155,7 +155,7 @@ function speak(text, { onAudio = () => {}, onEnd = () => {}, onCutIn = null, onH
       const act = onCutIn && j.voiceActivity?.type, sc = j.serverContent;
       const cutNow = () => { if (cut || !got) return; cut = true; clearTimeout(timer); timer = setTimeout(() => end(null), CUT_MS); log(`voice: cut in after ${Date.now() - t0} ms`); onCutIn(); };
       if (act === 'ACTIVITY_START') return cutNow();
-      if (act === 'ACTIVITY_END' && cut) return void setTimeout(() => end(null), 150); // a beat: the last of your words can land just after
+      if (act === 'ACTIVITY_END' && cut) { endedAt = Date.now(); return void setTimeout(() => end(null), 150); } // a beat: the last of your words can land just after
       if (!sc) return;
       if (cut) { if (sc.inputTranscription?.text) wrote += sc.inputTranscription.text; return; } // what it says back to you is never played
       if (onCutIn && sc.interrupted) return cutNow();
@@ -187,7 +187,7 @@ function listen({ onStart = () => {}, onPartial = () => {}, onHeard = () => {}, 
   const queue = [], t0 = Date.now();
   const audio = (pcm) => { bytes += pcm.length; ws.send(JSON.stringify({ realtimeInput: { audio: { data: pcm.toString('base64'), mimeType: 'audio/pcm;rate=16000' } } })); };
   const close = () => { if (over) return false; over = true; clearTimeout(timer); if (!mine && ws) cloud.used(bytes / 32000); try { ws?.close(); } catch {} return true; }; // Huddle's own voice: the seconds it listened
-  const heard = () => { if (close()) onHeard(wrote.trim(), endedAt ? Date.now() - endedAt : 0); };
+  const heard = () => { if (close()) onHeard(wrote.trim(), endedAt ? Date.now() - endedAt : null); }; // ms since Gemini said you stopped (null: it never did)
   const end = (why) => { if (started) return heard(); if (close()) { log(`ear: ${why}`); onEnd(why); } };
   if (!can()) { setTimeout(() => end('no voice'), 0); return { feed() {}, stop() {}, cancel() { over = true; } }; }
   door().then((d) => { if (!d) throw new Error('no voice'); mine = d.mine; return dial(d.url); }).then((sock) => {

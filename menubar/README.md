@@ -204,6 +204,32 @@ Hold ⌥ once and say something. From then on one mic is open: Huddle answers, y
 - Checks: `hands-free-test.js` (the real app, a made-up mic, Gemini, speaker and brain) and `node ../pipe/live-listen-test.js` (offline). Checked with real Gemini calls 12-28, a clip fed in as the mic, no sound: "Yes." and a sentence were heard whole, about 1 s after the words ended; silence and noise gave nothing.
 - **Not yet tried with a real voice on real speakers.**
 
+## How long until Huddle answers
+
+Each spoken answer gets one `answer timing` line in `~/Huddle/huddle.log` and one `timing:` line in the terminal: how long from the end of your speech to Huddle's first sound, and where the time went. It only reads the clock; nothing about when Huddle listens, thinks or speaks depends on it (`lap.js`).
+
+Every number is milliseconds after `end`:
+
+- `end`: where "your speech ended" comes from. `gemini` = Gemini's own "you stopped" signal (hands-free and cutting in). `key up` = you let go of ⌥. `mic final` = the Mac helper gave its last words. `handover` = no end signal came, so the moment your words were handed over is used.
+- `quiet`: how long before `end` the open mic was last louder than the room.
+- `heard`: your words were handed over. `brain`: the brain's answer is back. `say`: Huddle was told to say it.
+- `modelAudio`: the first sound bytes from Gemini reached Huddle.
+- `audible`: when the speaker window set those bytes to play, plus the output delay Chromium reports (`scheduledIn`, `outputLatency`).
+
+What these are not:
+
+- **None of them is the true end of your speech.** Gemini's signal comes only after it has waited through some silence (your last word was about 1 s earlier in a check with a clip, 12-28). `quiet` is the nearest stand-in for your last sound, and it can be a noise. With ⌥ held there is no `quiet` (that mic's level is not read here), and you may stop talking before you let go.
+- **`audible` is reckoned, not measured.** It is the time the sound was scheduled, plus a delay the system reports. No microphone checks that sound came out. `null` = the speaker window did not report within 0.8 s.
+- Only the first answer after you speak is timed. An answer that comes more than two minutes later, or speech Huddle starts by itself, is not.
+- If Huddle replaces a line with a newer one before any sound, the first sound counted is the newer line's.
+
+Tests: `node lap-test.js` (the arithmetic, a made-up clock) and `cutin-test.js` part 6 (the real app and the real speaker window playing silence; made-up Gemini, mic and brain). Not yet read from a real conversation.
+
+## Known problems
+
+- **12-28, about 15:24:54 to 15:24:57: the menu-bar icon needed several clicks before the list opened.** Cause unknown. One fact from `~/Huddle/huddle.log`: Huddle had just been started (`key ready` at 15:24:53), so the clicks came in its first seconds. Clicks on the icon are not logged, so nothing more is known. Not reproduced.
+- **12-28, 15:22:32: an answer was cut off the instant it started** (`cut in` in the same second as `speaking`, 10 characters heard, the brain ignored them). It did not happen again in the next try. Cause not established; one guess is that the last words of a sentence, said after Gemini took a pause for the end, were handed to the new line's connection.
+
 ## "I held ⌥ and nothing happened"
 
 `~/Huddle/huddle.log` has one line for each thing that happens to a press of ⌥: `key down`, then `mic opening` or `mic not opened` with the reason in words, then `mic heard` (how many characters, never the words), `key up`, `cancel` with its reason, or `mic crashed` with the error. Look at the lines around the time it happened.
