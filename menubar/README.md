@@ -161,6 +161,16 @@ While Huddle speaks, just start talking. It stops and listens; when you stop, yo
 
 Tests: `node ../pipe/live-cut-test.js` (offline, the message order real calls gave) and `cutin-test.js` (the real app, a made-up Gemini voice, mic and brain; no sound, never takes the keyboard).
 
+## A mic that does not hear Huddle (not used yet)
+
+The hidden window that plays Huddle's voice (`speaker.html`) can also be the mic, with Chromium's echo cancelling on (`ears.js`). The same program then plays and listens, so it can take its own sound out of what the mic picks up: the way to talk over Huddle on speakers. Nothing uses it yet; hold ⌥, hands-free and cutting in still go through `listen/HuddleListen.app`.
+
+- It gives 16-bit, 16 kHz sound, 0.1 s at a time: what `pipe/live.js` takes.
+- macOS asks for microphone access for Huddle itself, once (run from source: for "Electron" or the terminal). Refused → the reason comes back in words.
+- Read in Chromium's source for Electron 33 (Chromium 130): all sound the app plays to the output device is the echo canceller's reference, on by default on macOS. **Not yet measured on a real speaker.**
+- Test: `npx electron ears-test.js --user-data-dir=$(mktemp -d)` (Chromium's made-up mic: no real mic, no sound, no question from macOS, never takes the keyboard).
+- The real-sound check: `npx electron aec-check.js --play`. It plays one Huddle line twice (about 15 s) and prints how loud the mic heard it with echo cancelling off and on. Nothing recorded is kept. Without `--play` it only says what it would do.
+
 ## Context from your ChatGPT chats
 
 Say what you want, not where it is: "look at my ChatGPT chats about multiplayer AI and send the context to the strategy session".
