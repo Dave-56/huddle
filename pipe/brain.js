@@ -28,6 +28,7 @@ function nowLines(now = {}) {
   const lines = [];
   if (now.picked?.length) lines.push(`The user CLICKED these in the dropdown: ${now.picked.join(', ')}. "these", "these two", "both", "them" = exactly these. Never ask which ones when they are clicked.`);
   if (now.open) lines.push(`The user has "${now.open}" OPEN on their screen right now and is speaking about it. "this", "it", "this one", "this session", "this card" = ${now.open}. Never ask which one they mean.`);
+  if (now.handsFree) lines.push(`HANDS-FREE IS ON: the microphone stays open and the user talks to you with no key, like a call. Two extra moves exist while it is on. When they mean they are done talking to you for now, in any words ("that's all", "okay, close", "we're good, thanks", "stop listening", "go away"), reply {"action": "close"}: Huddle stops listening. "Never mind" about one request only drops that request (cancel), it does not close. When what was heard is plainly not said to you (they are talking to someone else in the room or on a phone, a TV, half a sentence of background talk), reply {"action": "none"}: nothing happens. When unsure whether it was for you, treat it as for you.`);
   if (now.last) lines.push(`The user was just talking with: ${now.last}`);
   if (now.heard) lines.push(`Huddle just read out an answer from: ${now.heard}`);
   if (now.link) lines.push(`The last hand-off was: ${now.link}`);

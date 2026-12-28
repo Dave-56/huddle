@@ -171,6 +171,20 @@ Say what you want, not where it is: "look at my ChatGPT chats about multiplayer 
 - If ChatGPT cannot be reached (signed out, site changed) Huddle says that.
 - `~/Huddle/brain.log` lists the chats it read under `"chats"`.
 
+## Hands-free
+
+Hold ⌥ once and say something. From then on the mic stays open: Huddle answers, then listens again, and you just talk. No key.
+
+- **To stop:** say you are done in any words ("okay Huddle, close", "that's all", "we're good, thanks"), or click the wave. The plain phrases are caught at once; anything else is understood by the brain.
+- **It closes by itself** after 5 minutes with nothing said. `"handsFreeIdleMin": 20` in `~/Huddle/menubar.json` changes that; `0` means never.
+- **Off:** right-click the menu bar icon and untick "Keep listening after I speak", or `"handsFree": "off"`. Then every sentence needs ⌥ held, as before.
+- **Huddle does not hear itself.** The mic is closed whenever Huddle speaks and opens again a beat after the sound is over. If Huddle has something to say while you are in the middle of a sentence, it waits until you are done. While it speaks you can still cut in (below).
+- **Talk that is not for Huddle** (someone else in the room, a phone call) is ignored: the brain returns "none" and nothing happens. When it cannot tell, it takes it as said to Huddle.
+- **A short pause ends your turn** (1.5 seconds). Holding ⌥ and letting go sends at once.
+- **Quiet costs no voice minutes.** Gemini is connected only once the Mac itself hears words.
+- **Known limit:** while you are quiet the mic is reopened every 8 seconds, and a word said in that instant can be clipped.
+- `~/Huddle/huddle.log`: `hands-free on`, `hands-free off` with the reason. Check: `hands-free-test.js` (the real app, a made-up mic, speaker and brain).
+
 ## "I held ⌥ and nothing happened"
 
 `~/Huddle/huddle.log` has one line for each thing that happens to a press of ⌥: `key down`, then `mic opening` or `mic not opened` with the reason in words, then `mic heard` (how many characters, never the words), `key up`, `cancel` with its reason, or `mic crashed` with the error. Look at the lines around the time it happened.
