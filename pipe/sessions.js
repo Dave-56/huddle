@@ -243,6 +243,41 @@ function turns(id) {
   return out;
 }
 
+// The same conversation with times, for the row's view in the menu bar: the newest `last` messages, oldest first.
+//   → { items: [{ who: 'you' | 'it', text, at, done?, via?, from? }], earlier } or null when no session has that id.
+// One answer per turn: its last words. The short notes it wrote between steps are left out; anything long it wrote on the way
+// (a report, then more steps, then "done") is kept above them. done = it ended its turn on those words.
+// A message another session sent through Huddle arrives wrapped; the wrapper is taken off: via = true, from = that session.
+const WRAP = /^Message from the (?:Claude Code|Grok|Codex) session "([^"]*)" \(folder [^)]*\), delivered by Huddle:\s*\n\n([\s\S]*?)(?:\n\nReply directly and concisely[\s\S]*)?$/;
+const NOTE = 600; // shorter than this, written before a step = a note, not part of the answer
+const lines = { file: null, mtimeMs: 0, all: null }; // the last one read: the open row is asked for again on every tick
+function timeline(id, { last = 6 } = {}) {
+  const cut = (all) => ({ items: all.slice(-last), earlier: Math.max(0, all.length - last) });
+  const other = grok.turns(id) || codex.turns(id);
+  if (other) return cut(other.map(t => ({ at: 0, ...t, done: t.who === 'it' })));
+  if (!/^[\w-]+$/.test(String(id || ''))) return null;
+  let dirs = []; try { dirs = fs.readdirSync(ROOT); } catch { return null; }
+  const file = dirs.map(d => path.join(ROOT, d, id + '.jsonl')).find(f => fs.existsSync(f));
+  if (!file) return null;
+  let st; try { st = fs.statSync(file); } catch { return null; }
+  if (lines.file === file && lines.mtimeMs === st.mtimeMs) return cut(lines.all);
+  const out = [];
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    if (!line || line[0] !== '{') continue;
+    let j; try { j = JSON.parse(line); } catch { continue; }
+    if (j.isSidechain || !j.message) continue;
+    const at = Date.parse(j.timestamp) || 0, you = typed(j);
+    if (you) { const w = WRAP.exec(you); out.push(w ? { who: 'you', text: w[2].trim(), at, via: true, from: w[1] === 'You (menu bar)' ? null : w[1] } : { who: 'you', text: you, at }); continue; }
+    if (j.type !== 'assistant' || j.isApiErrorMessage || !Array.isArray(j.message.content)) continue;
+    const t = j.message.content.filter(c => c.type === 'text').map(c => c.text).join('\n').trim();
+    if (!t) continue;
+    const prev = out[out.length - 1], done = j.message.stop_reason === 'end_turn';
+    if (prev?.who === 'it') Object.assign(prev, { text: prev.long ? prev.text + '\n\n' + t : t, long: prev.long || t.length >= NOTE, at, done }); else out.push({ who: 'it', text: t, long: t.length >= NOTE, at, done });
+  }
+  Object.assign(lines, { file, mtimeMs: st.mtimeMs, all: out });
+  return cut(out);
+}
+
 // The full conversation of any session (Claude Code, Codex or Grok) by id, as plain lines to read: "You: …" / "It: …".
 // A long one comes in parts: part 1 = your first request + the newest messages (about `max` characters), part 2 = the
 // ones before those, and so on. → { text, messages, part, parts } or null when no session has that id.
@@ -270,4 +305,4 @@ function paged(all, { max = 40000, part = 1 } = {}) {
   return { text: [...head, ...mine.map(i => said[i])].join('\n\n'), messages: all.length, part: n, parts: Math.max(1, parts.length) };
 }
 
-module.exports = { list, resolve, running, waiting, rename, lastAnswer, conversation, paged };
+module.exports = { list, resolve, running, waiting, rename, lastAnswer, conversation, paged, timeline };

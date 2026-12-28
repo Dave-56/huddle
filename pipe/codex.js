@@ -141,14 +141,14 @@ function turns(id) {
   for (const line of text.split('\n')) {
     if (line[0] !== '{' || !WANTED.test(line)) continue;
     let j; try { j = JSON.parse(line); } catch { continue; }
-    const p = j.payload || {};
-    if (j.type === 'event_msg' && p.type === 'item_completed' && p.item?.type === 'UserMessage') { seen = true; const t = (p.item.content || []).filter(c => c && c.type === 'text').map(c => typed(c.text)).filter(Boolean).join('\n'); if (t) out.push({ who: 'you', text: t }); }
+    const p = j.payload || {}, at = Date.parse(j.timestamp) || 0;
+    if (j.type === 'event_msg' && p.type === 'item_completed' && p.item?.type === 'UserMessage') { seen = true; const t = (p.item.content || []).filter(c => c && c.type === 'text').map(c => typed(c.text)).filter(Boolean).join('\n'); if (t) out.push({ who: 'you', text: t, at }); }
     if (j.type !== 'response_item' || p.type !== 'message') continue;
-    if (p.role === 'user') { const t = (p.content || []).filter(c => c && c.type === 'input_text').map(c => typed(c.text)).filter(Boolean).join('\n'); if (t) out.push({ who: 'you', text: t, old: true }); }
-    else if (p.role === 'assistant' && (!p.phase || p.phase === 'final_answer')) { const t = textOf(p.content, 'output_text'); if (t) out.push({ who: 'it', text: t }); }
+    if (p.role === 'user') { const t = (p.content || []).filter(c => c && c.type === 'input_text').map(c => typed(c.text)).filter(Boolean).join('\n'); if (t) out.push({ who: 'you', text: t, at, old: true }); }
+    else if (p.role === 'assistant' && (!p.phase || p.phase === 'final_answer')) { const t = textOf(p.content, 'output_text'); if (t) out.push({ who: 'it', text: t, at }); }
   }
   // Your words are written twice (as a message and as a UserMessage item); versions without the item only have the message.
-  return out.filter(t => !t.old || !seen).map(({ who, text }) => ({ who, text }));
+  return out.filter(t => !t.old || !seen).map(({ who, text, at }) => ({ who, text, at })); // at = when it was written (0 = not known)
 }
 
 // One step of a running turn, in plain words (the `--json` events: item.started / item.completed).

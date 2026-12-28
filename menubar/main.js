@@ -1174,13 +1174,16 @@ function cancelVoice(why = 'bubble clicked') {
 // What a session did last, cut to one line for the list. `result:` is how background sessions sum up; else its opening words.
 const turnRow = (s) => s.turn && { ...s.turn, text: s.turn.text && (s.summary || /^\s*result:\s*(.+)$/im.exec(s.turn.text)?.[1] || s.turn.text.replace(/^\**Title:.*\n+/i, '').replace(/^\s*#+ .*\n+(?=\S)/, '').replace(/^\**Say:?\**:?\s*/i, '')).slice(0, 400) };
 // The whole of it, for the detail view. Opening it clears its dot.
-ipcMain.handle('turn', (_e, id) => {
+ipcMain.handle('turn', (_e, id, last) => {
   const s = sessions.list({ all: true }).find(x => x.id === id); if (!s?.turn) return null;
+  let tl = null; try { tl = sessions.timeline(id, { last: Math.min(Math.max(Math.floor(Number(last)) || 6, 6), 600) }); } catch {} // its own conversation: the newest messages, with times
   if (s.turn.text && s.turn.at > (settings.seenTurns[id] || 0)) {
     settings.seenTurns = Object.fromEntries(Object.entries({ ...settings.seenTurns, [id]: s.turn.at }).filter(([, at]) => Date.now() - at < 2 * 86400000)); saveSettings();
   }
-  return { ...s.turn, ask: s.topic || '', state: s.state, needs: s.needs };
+  return { ...s.turn, ask: s.topic || '', state: s.state, needs: s.needs, items: tl ? tl.items : null, earlier: tl ? tl.earlier : 0 };
 });
+// A link in an answer: opened in your browser. Web addresses only.
+ipcMain.handle('open-link', (_e, url) => { if (/^https?:\/\//i.test(String(url || ''))) shell.openExternal(String(url)); });
 ipcMain.handle('team', () => {
   const list = sessions.list();
   return [...list.filter(s => s.open), ...list.filter(s => !s.open).slice(0, 30)]
