@@ -955,7 +955,7 @@ async function think(said, who, now, places) {
   const t0 = Date.now();
   try {
     const p = await theBoss().understand(said, who, now, places);
-    brainLog({ said, action: p.action, goal: p.goal?.id, to: p.to?.name, reply: p.reply || undefined, message: p.action === 'chat' ? undefined : p.message, confident: p.confident, card: decision?.from, keyless: keyless || undefined, opened: p.opened, chats: p.chats?.length ? p.chats : undefined, ms: p.ms, waited: Date.now() - t0 - p.ms });
+    brainLog({ said, action: p.action, goal: p.goal?.id, to: p.to?.name, reply: p.reply || undefined, message: p.action === 'chat' ? undefined : p.message, confident: p.confident, card: decision?.from, keyless: keyless || undefined, opened: p.opened, chats: p.chats?.length ? p.chats : undefined, ms: p.ms, first: p.first ?? undefined, sentence: p.sentence ?? undefined, waited: Date.now() - t0 - p.ms }); // first / sentence: when the reply's first words and first whole sentence were written
     return p;
   } catch (e) {
     brainLog({ said, failed: e.message, ms: Date.now() - t0 });
