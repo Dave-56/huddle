@@ -1,7 +1,7 @@
 // The row's view, as data: ONE timeline of a session's own conversation and what was sent to it through Huddle, plus the
 // markdown the answers are drawn with. No DOM here, so node can test it (timeline-test.js).
 (function (root) {
-  const ME = 'You (menu bar)', FLIGHT = ['queued', 'waking', 'held'];
+  const ME = 'You (menu bar)', FLIGHT = ['queued', 'waking'];
   const ts = (v) => (typeof v === 'number' ? v : Date.parse(v)) || 0;
   const norm = (t) => String(t ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 

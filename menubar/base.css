@@ -1,4 +1,4 @@
-/* One visual system for every Huddle window (dropdown, voice bubble, pills): the landing page's paper card.
+/* One visual system for every Huddle window (dropdown, voice bubble): the landing page's paper card.
    Fonts are bundled (fonts/, licence beside them). Nothing is fetched from the network. */
 @font-face{font-family:DM;src:url(fonts/DMSans_400Regular.woff) format('woff');font-weight:400}
 @font-face{font-family:DM;src:url(fonts/DMSans_700Bold.woff) format('woff');font-weight:700}
