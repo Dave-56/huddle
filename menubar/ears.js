@@ -31,7 +31,7 @@ module.exports = function ears(win, { ask = true } = {}) {
 
   return {
     // clean: false = no echo cancelling (only to measure what it does: aec-check.js)
-    open({ pcm = () => {}, closed = () => {}, clean = true } = {}) {
+    open({ pcm = () => {}, closed = () => {}, clean = true, ns = true } = {}) { // ns: false = no noise suppression
       if (cur) { const was = cur; cur = null; was.closed('replaced'); }
       const c = cur = { pcm, closed };
       const ready = new Promise((ok, no) => { c.ok = ok; c.no = no; });
@@ -42,11 +42,12 @@ module.exports = function ears(win, { ask = true } = {}) {
           if (cur === c) { cur = null; c.no(new Error(WHY.NotAllowedError)); c.closed('no permission'); }
           return;
         }
-        if (cur === c) to({ t: 'mic', on: true, clean });
+        if (cur === c) to({ t: 'mic', on: true, clean, ns });
       })();
       return { ready, close() { if (cur !== c) return; cur = null; to({ t: 'mic', on: false }); c.closed('closed'); } };
     },
     isOpen: () => !!cur,
     route: () => route,
+    play(how) { to({ t: 'route', how }); }, // 'call' (through a connection to itself) | 'direct' (straight out)
   };
 };
