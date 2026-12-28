@@ -16,6 +16,7 @@ rm -rf "$STAGE" && mkdir -p "$STAGE/pipe" "$STAGE/helpers"
 # 1. the pipe, with only what it needs to run
 for f in ../pipe/*.js; do case "$f" in *-test.js) ;; *) cp "$f" "$STAGE/pipe/";; esac; done
 cp ../pipe/package.json ../pipe/package-lock.json "$STAGE/pipe/"
+cp ../pipe/copy-note.sh "$STAGE/pipe/" # the Claude Code hook that tells an open session what its copy did
 [ -f ../pipe/.npmrc ] && cp ../pipe/.npmrc "$STAGE/pipe/" # leaves the brain SDK's own copy of claude out (the user's installed one is used)
 (cd "$STAGE/pipe" && npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund)
 

@@ -87,6 +87,7 @@ Tools: `huddle_sessions`, `huddle_ask`, `huddle_inbox`, `huddle_wait`.
 - **Open** = a live Claude Code process holds it (`~/.claude/sessions/<pid>.json`, pid alive). Never woken: resuming an open session splits it (the terminal never sees the turn and the transcript branches). Huddle hands these to Claude Code's built-in live messaging (SendMessage) instead.
 - **Asleep** = no live process. Woken with `claude -p --resume`, stdin closed, `CLAUDE*` env vars dropped (otherwise the child can inherit the parent's title and stop saving its transcript). About 4 s.
 - The deliverer re-checks right before waking. If the session is open (e.g. asked from the menu bar), a copy answers instead (`--fork-session`): same memory, original untouched. Tested: `node fork-test.js`.
+- The open session is told what its copy did. A copy can do real work (commit, push, edit files) and the open session has no record of that turn, so the deliverer leaves a note (`copies.js`, in `~/Huddle/pipe/copies`) and a Claude Code prompt hook (`copy-note.sh`, added to Claude Code's `settings.json` by the installer) hands it to the open session with its next prompt, once. The session learns of it at its next prompt, not before. Tested: `node copies-test.js`.
 
 ## Known limits (v0)
 

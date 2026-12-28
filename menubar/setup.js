@@ -47,6 +47,29 @@ async function claude(c) {
   return { state: 'registered', bin, say: 'Huddle is connected to Claude Code. Sessions you start from now on can use it.' };
 }
 
+// Claude Code has no command for hooks, so this one entry is written into its settings.json (kept once as
+// settings.json.before-huddle). The hook hands an open session the note about what a copy of it did (pipe/copies.js).
+const hookFile = () => path.join(paths.pipe, 'copy-note.sh');
+const settingsFile = () => path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json');
+function hook() {
+  const file = settingsFile(), cmd = `sh ${JSON.stringify(hookFile())}`;
+  try {
+    let s = {};
+    if (fs.existsSync(file)) s = JSON.parse(fs.readFileSync(file, 'utf8')); // not valid JSON: throws, and the file is left alone
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return { state: 'failed' };
+    const groups = Array.isArray(s.hooks?.UserPromptSubmit) ? s.hooks.UserPromptSubmit : [];
+    const ours = (h) => typeof h?.command === 'string' && h.command.includes('copy-note.sh');
+    if (groups.filter((g) => g?.hooks?.some(ours)).length === 1 && groups.some((g) => g?.hooks?.some((h) => h.command === cmd))) return { state: 'ok' };
+    const rest = groups.map((g) => (Array.isArray(g?.hooks) ? { ...g, hooks: g.hooks.filter((h) => !ours(h)) } : g)).filter((g) => !Array.isArray(g?.hooks) || g.hooks.length); // an entry from another place Huddle was in
+    s.hooks = { ...(s.hooks || {}), UserPromptSubmit: [...rest, { hooks: [{ type: 'command', command: cmd, timeout: 5 }] }] };
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (fs.existsSync(file) && !fs.existsSync(file + '.before-huddle')) fs.copyFileSync(file, file + '.before-huddle');
+    fs.writeFileSync(file + '.huddle-tmp', JSON.stringify(s, null, 2) + '\n');
+    fs.renameSync(file + '.huddle-tmp', file);
+    return { state: 'registered' };
+  } catch { return { state: 'failed' }; }
+}
+
 // Codex (the desktop app and the `codex` CLI share ~/.codex/config.toml). The app's own CLI is tried first: an npm `codex`
 // on the PATH can be older or broken (same rule as pipe/codex.js and pipe/install-codex.sh).
 const codexHome = () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
@@ -87,8 +110,9 @@ async function setup(exe = process.execPath) {
     return { claude: { state: 'move', say }, codex: { state: 'move' }, grok: { state: 'move' }, say, command: c };
   }
   const res = { claude: await claude(c), codex: await codex(c), grok: await grok(c), command: c };
+  if (['ok', 'registered'].includes(res.claude.state)) res.claude.hook = hook().state;
   res.say = ['missing', 'failed'].includes(res.claude.state) ? res.claude.say : res.codex.state === 'failed' ? res.codex.say : res.grok.state === 'failed' ? res.grok.say : null;
   return res;
 }
 
-module.exports = { setup, command, find, temporaryPath };
+module.exports = { setup, command, find, temporaryPath, hook };
