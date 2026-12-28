@@ -4,40 +4,29 @@
 <!-- Never shown. Plays sound that arrives in pieces (16-bit mono), so an answer starts as soon as its first piece is here.
      It is also the mic (ev 'mic'): the same page that plays Huddle's voice hears you, so Chromium's echo cancelling can take
      Huddle's own sound out of what the mic picks up. What it hears goes back as 16-bit, 16 kHz mono, 0.1 s at a time.
-     For that to work well the voice is played the way a call's far side is played: through a WebRTC connection from this
-     page to itself, into an audio element. Measured 12-28 on laptop speakers (aec-check.js): 29.6 dB of Huddle's voice is
-     taken out that way, 17.6 dB when it is played straight out. If the connection cannot be made it plays straight out. -->
+     The voice is played straight out and the mic has echo cancelling only: no noise suppression, no gain control.
+     Measured 12-28 on laptop speakers with real Gemini listening (talk-check.js): this is the one way that both did not
+     take Huddle's voice for someone talking and did hear a person talk over it. Played as a call's far side (a WebRTC
+     connection to itself) more of Huddle's voice is taken out, but so is the person's. With noise suppression on, Gemini
+     heard "someone" in Huddle's own leftover sound. -->
 <script>
 let ctx = new AudioContext({ sampleRate: 24000 }), cur = 0, at = 0, live = new Set(), waitEnd = null; // made at once: the first answer must not wait for the Mac's sound to wake up
-let out = ctx.destination, far = null, lag = 0, call = null, how = 'call'; // call = the way through the connection, once it is made; how = the way asked for ('call' | 'direct'); far = the audio element that plays it; lag = seconds the trip through the connection adds
-const stop = () => { clearTimeout(waitEnd); for (const s of live) { try { s.stop(); } catch {} } live.clear(); if (far) far.muted = true; }; // muted: what is still on its way through the connection is not heard
-const pick = () => { const c = how === 'call' && call; out = c || ctx.destination; lag = c ? 0.25 : 0; window.speaker.mic({ t: 'route', how: c ? 'call' : 'direct' }); };
-(async () => {
-  const dest = ctx.createMediaStreamDestination(), a = new RTCPeerConnection(), b = new RTCPeerConnection();
-  a.onicecandidate = (e) => e.candidate && b.addIceCandidate(e.candidate); b.onicecandidate = (e) => e.candidate && a.addIceCandidate(e.candidate);
-  const got = new Promise((r, no) => { b.ontrack = (e) => r(e.streams[0] || new MediaStream([e.track])); setTimeout(() => no(new Error('no answer')), 4000); });
-  a.addTrack(dest.stream.getAudioTracks()[0], dest.stream);
-  await a.setLocalDescription(await a.createOffer()); await b.setRemoteDescription(a.localDescription);
-  await b.setLocalDescription(await b.createAnswer()); await a.setRemoteDescription(b.localDescription);
-  const el = new Audio(); el.srcObject = await got; await el.play();
-  far = el; call = dest; pick();
-})().catch((e) => window.speaker.mic({ t: 'route', how: 'direct', why: String(e && e.message || e) }));
+const stop = () => { clearTimeout(waitEnd); for (const s of live) { try { s.stop(); } catch {} } live.clear(); };
 window.speaker.on((ev) => {
-  if (ev.t === 'route') { how = ev.how; return pick(); }
   if (ev.t === 'mic') return ev.on ? micOpen(ev) : micClose();
   if (ev.t === 'stop') { cur = 0; return stop(); }
-  if (ev.t === 'start') { stop(); cur = ev.id; ctx.resume(); at = 0; if (far) far.muted = false; return; }
+  if (ev.t === 'start') { stop(); cur = ev.id; ctx.resume(); at = 0; return; }
   if (ev.id !== cur) return;
   if (ev.t === 'chunk') {
     const b = ev.data, n = b.byteLength >> 1, view = new DataView(b.buffer, b.byteOffset, n * 2);
     const buf = ctx.createBuffer(1, n, ev.rate), ch = buf.getChannelData(0);
     for (let i = 0; i < n; i++) ch[i] = view.getInt16(i * 2, true) / 32768;
-    const src = ctx.createBufferSource(); src.buffer = buf; src.connect(out);
+    const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
     const when = Math.max(at, ctx.currentTime + 0.03); // pieces play back to back; a late piece starts now
     src.start(when); at = when + buf.duration;
     live.add(src); src.onended = () => live.delete(src);
   }
-  if (ev.t === 'end') { const id = ev.id; waitEnd = setTimeout(() => { if (id === cur) window.speaker.done(id); }, Math.max(0, (at - ctx.currentTime + lag) * 1000) + 120); }
+  if (ev.t === 'end') { const id = ev.id; waitEnd = setTimeout(() => { if (id === cur) window.speaker.done(id); }, Math.max(0, (at - ctx.currentTime) * 1000) + 120); }
 });
 
 // ---- the mic ----
@@ -56,10 +45,11 @@ const WORKLET = `registerProcessor('huddle-mic', class extends AudioWorkletProce
 let mic = null, micTurn = 0; // mic = { stream, ctx }
 function micClose() { micTurn++; const m = mic; mic = null; if (!m) return; for (const t of m.stream.getTracks()) t.stop(); m.ctx.close().catch(() => {}); }
 async function micOpen(ev) {
-  micClose(); const my = micTurn, on = ev.clean !== false; // clean = echo cancelling and noise suppression; off only to measure the difference
-  // Gain control stays off: it turns what is left of Huddle's voice back up (measured 12-28: 3.9 dB taken out with it on).
+  micClose(); const my = micTurn, on = ev.clean !== false; // clean = echo cancelling; off only to measure the difference
+  // Noise suppression and gain control stay off (ev.ns: true turns noise suppression on, only to measure): with either on,
+  // what is left of Huddle's voice is taken for someone talking.
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: on, noiseSuppression: on && ev.ns !== false, autoGainControl: false, channelCount: 1 } });
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: on, noiseSuppression: on && ev.ns === true, autoGainControl: false, channelCount: 1 } });
     const mctx = new AudioContext({ sampleRate: 16000 });
     await mctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' })));
     if (my !== micTurn) { for (const t of stream.getTracks()) t.stop(); return void mctx.close(); } // closed while it was opening

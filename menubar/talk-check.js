@@ -3,7 +3,8 @@
 //   cd menubar && npx electron talk-check.js --talk      you COUNT OUT LOUD, "one, two, three…", from the moment you
 //                                                        start it until it ends (about 45 s), at your normal voice
 // THIS PLAYS SOUND AND OPENS THE REAL MIC. With neither word it only says what it would do.
-// One Huddle line (Gemini's voice, about 7 s) plays four times, each with the mic set up another way. Each time the mic's
+// One Huddle line (Gemini's voice, about 7 s) plays four times: three times the way Huddle is set up (echo cancelling
+// only), once with noise suppression on as well, for comparison. Each time the mic's
 // sound goes to Gemini exactly as in a conversation (pipe/live.js listen), and Gemini is asked the one thing that matters:
 // did someone start talking, and what did they say? --quiet must give "no" every time (Huddle does not hear itself);
 // --talk must give "yes" with your numbers (Huddle hears you over itself). Nothing the mic picks up is kept on this Mac.
@@ -31,13 +32,10 @@ else app.whenReady().then(async () => {
   let id = 0;
   const play = () => new Promise((r) => { const my = ++id; ipcMain.once('spoken', () => r()); win.webContents.send('sound', { t: 'start', id: my, rate: 24000 }); win.webContents.send('sound', { t: 'chunk', id: my, rate: 24000, data: line }); win.webContents.send('sound', { t: 'end', id: my }); });
   console.log(`${mode === 'talk' ? 'YOU COUNT OUT LOUD the whole time.' : 'YOU SAY NOTHING the whole time.'} The line is ${secs.toFixed(1)} s, played four times.`);
-  const WAYS = [['played as a call, noise suppression on (how Huddle is now)', 'call', true], ['played as a call, noise suppression off', 'call', false], ['played straight out, noise suppression on', 'direct', true], ['played straight out, noise suppression off', 'direct', false]];
+  const WAYS = [['as Huddle is set up, 1st time', false], ['as Huddle is set up, 2nd time', false], ['as Huddle is set up, 3rd time', false], ['with noise suppression on (not used)', true]];
   let good = [];
   try {
-    for (const [name, how, ns] of WAYS) {
-      for (let i = 0; i < 40 && !ears.route(); i++) await sleep(100);
-      ears.play(how); await sleep(200);
-      if (ears.route()?.how !== how) { console.log(`${name}: could not be played this way`); continue; }
+    for (const [name, ns] of WAYS) {
       let got = [], ear = null, startAt = 0, words = '', t0 = 0;
       const m = ears.open({ pcm: (b) => { got.push(b); ear && ear.feed(b); }, ns });
       await m.ready; await sleep(1200); const room = db(got); got = [];
@@ -47,10 +45,10 @@ else app.whenReady().then(async () => {
       await Promise.race([done, sleep(2500)]); ear.cancel(); m.close(); await sleep(400);
       const heard = startAt ? `YES, ${(startAt / 1000).toFixed(1)} s into the line: "${words.slice(0, 90)}"` : 'no';
       console.log(`${name}\n    mic: room ${room.toFixed(1)} dB, while Huddle spoke ${during.toFixed(1)} dB · Gemini heard someone talk: ${heard}`);
-      if ((mode === 'talk') === !!startAt) good.push(name);
+      if (!ns && (mode === 'talk') === !!startAt) good.push(name);
     }
-    console.log(mode === 'talk' ? `\nHeard you over Huddle: ${good.length ? good.join(' | ') : 'in no way. FAIL'}` : `\nDid not take Huddle for you: ${good.length ? good.join(' | ') : 'in no way. FAIL'}`);
-    console.log('A way is good only if it is in this list for BOTH --quiet and --talk.');
-    app.exit(good.length ? 0 : 1);
+    console.log(mode === 'talk' ? `\nHeard you over Huddle ${good.length} times of 3.` : `\nDid not take Huddle for you ${good.length} times of 3.`);
+    console.log(good.length === 3 ? 'PASS' : 'FAIL');
+    app.exit(good.length === 3 ? 0 : 1);
   } catch (e) { console.log(`STOPPED: ${e.message}`); app.exit(2); }
 });
