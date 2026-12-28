@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "key": "node key.js",
-    "test": "node key-test.js && node caf-test.js && node cloud-test.js && node doctor-test.js && node copies-test.js",
+    "test": "node key-test.js && node caf-test.js && node cloud-test.js && node doctor-test.js && node copies-test.js && node inplace-test.js",
     "doctor": "node doctor.js"
   },
   "keywords": [],
