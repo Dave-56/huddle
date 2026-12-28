@@ -18,7 +18,7 @@ A small mascot appears in the menu bar (no Dock icon). Click it to see the list;
 2. Talk: "ask api how the wake-up test went". The target appears as you speak (→ api).
 3. Stop talking. About 1.3 s of silence ends it. No Enter, no Send.
 4. It sends after a 1.6 s beat (a blue bar fills). Click the wave or say "cancel" to stop it.
-5. The answer arrives as a notification **and is read aloud** (Gemini's voice when a key is saved, see below; else the Mac's built-in voice. Turn it off: right-click the menu bar icon). Click the notification to open the full answer.
+5. The answer arrives as a notification **and is read aloud** (in Gemini's voice, which needs a saved key, see below. Turn it off: right-click the menu bar icon). Click the notification to open the full answer.
 6. Reply by just talking again: with no name, it goes to whoever answered last (within 10 min). "Send that to website" forwards the last answer.
 
 ### Faster understanding: streaming to Gemini (on when a Gemini key is saved)

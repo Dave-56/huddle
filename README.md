@@ -41,7 +41,7 @@ The first launch walks you through set-up, including the macOS permissions. Code
 
 ## Add a Gemini key (for the real voice)
 
-Huddle hears you and speaks through Google's Gemini Live. Without a key it still works, but it understands you more slowly and answers in the Mac's built-in voice.
+Huddle hears you and speaks through Google's Gemini Live, and for that it needs a Google Gemini key.
 
 1. Make a key at https://aistudio.google.com/apikey.
 2. Run this and paste the key when asked:
