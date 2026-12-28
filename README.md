@@ -22,6 +22,14 @@ Early software, built and used on one Mac so far. macOS only.
 
 ## Install
 
+**Ask your agent.** Tell Claude Code, Codex or Grok: *"Install Huddle from github.com/Dave-56/huddle and get it working."* It reads [AGENTS.md](AGENTS.md), runs one command, and tells you the few clicks only you can do:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Dave-56/huddle/main/install.sh | sh
+```
+
+`node ~/Huddle/app/pipe/doctor.js` says what works and what is left. Or do it by hand:
+
 You need: a Mac, [Node.js](https://nodejs.org) 22 or newer, Xcode's command line tools (`xcode-select --install`), and [Claude Code](https://claude.com/claude-code) signed in.
 
 Your sessions can be Claude Code, Codex or Grok in any mix. Huddle's own brain runs on Claude, so the Claude sign-in is needed either way.
