@@ -19,6 +19,9 @@ func emit(_ obj: [String: Any]) {
     out.write(d); out.write("\n".data(using: .utf8)!)
 }
 
+// --check: prove the app starts from where it is installed, then quit before asking macOS for anything (release self-test).
+if args.contains("--check") { emit(["t": "check", "ok": true]); exit(0) }
+
 enum State { case idle, armed, holding }
 var state = State.idle
 var armTimer: Timer?

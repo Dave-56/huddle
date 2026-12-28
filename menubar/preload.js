@@ -13,5 +13,7 @@ contextBridge.exposeInMainWorld('huddle', {
   hide: () => ipcRenderer.invoke('hide'),
   setup: () => ipcRenderer.invoke('onboard-left'),
   openSetup: () => ipcRenderer.invoke('onboard-open'),
+  link: () => ipcRenderer.invoke('link'),
+  linkRetry: () => ipcRenderer.invoke('link-retry'),
   on: (ch, fn) => ipcRenderer.on(ch, (_e, arg) => fn(arg)),
 });

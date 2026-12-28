@@ -13,7 +13,7 @@ const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 
 async function renderTeam() { team = await api.team(); renderList(); }
 
 let chats = [];
-async function renderElsewhere() { chats = await api.elsewhere(); setup = await api.setup().catch(() => null); renderList(); }
+async function renderElsewhere() { chats = await api.elsewhere(); setup = await api.setup().catch(() => null); link = await api.link().catch(() => null); renderList(); }
 // Setup left undone in onboarding (browser chats skipped, hold-⌥ not allowed, or the window closed part-way): one line that opens it again.
 let setup = null;
 const setupLine = () => { const todo = setup && (setup.started ? ['finish the tour'] : [setup.chats && 'browser chats', setup.voice && 'hold ⌥ to talk'].filter(Boolean)); return todo && todo.length ? `<button class="older" id="setup" title="Open Huddle’s setup screens">Set up: ${todo.join(', ')}<span>›</span></button>` : ''; };
@@ -82,6 +82,10 @@ function rowHtml(x) {
   return `<button class="r ${x.bucket === 'others' ? (x.open ? 'idle' : 'old') : x.bucket}" data-key="${esc(x.key)}" title="${esc(sourceLabel(sourceOf(x)) + ' \u00b7 ' + x.name + (x.sub ? '\n' + x.sub.slice(0, 400) : ''))}">${avatar(x)}
     <b class="nm">${esc(x.name)}</b><span class="sub">${verb}${esc(x.sub)}</span><span class="t">${when}</span></button>`;
 }
+// Packaged app only: Claude Code could not be connected to Huddle (not installed, or the app is not in Applications yet). One line, and a way to try again.
+let link = null;
+const linkLine = () => link ? `<div class="note">${esc(link)}<button class="older" id="linkRetry" title="Check again and connect Claude Code">Try again<span>›</span></button></div>` : '';
+
 let listItems = [];
 function renderList() {
   listItems = items();
@@ -93,6 +97,8 @@ function renderList() {
   // Nothing in flight and nothing finished today: the team is the list (not folded away under Others).
   $('list').innerHTML = !busy && others.length ? sec('YOUR TEAM', others.slice(0, 40)) : sec('NEEDS YOU', by('needs')) + sec('WORKING', by('working')) + fold('done', 'Done', by('done'), showDone) + fold('older', 'Others', others, showAll)
     || `<div class="empty">${tile('huddle', 44)}<b>No sessions found yet</b><span>Open a Claude Code session, or a ChatGPT or Claude chat in Comet or Chrome. It shows up here.</span></div>`;
+  $('list').insertAdjacentHTML('afterbegin', linkLine());
+  if ($('linkRetry')) $('linkRetry').onclick = async () => { $('linkRetry').disabled = true; link = await api.linkRetry().catch(() => link); renderList(); };
   $('list').insertAdjacentHTML('beforeend', setupLine());
   if ($('setup')) $('setup').onclick = () => api.openSetup();
   if ($('older')) $('older').onclick = () => { showAll = !showAll; renderList(); };
@@ -174,3 +180,4 @@ api.on('shown', async (focusId) => { await Promise.all([renderTeam(), renderElse
 api.on('tick', () => { renderTeam(); renderActivity(); });
 renderTeam(); renderElsewhere(); renderActivity();
 $('grip').ondblclick = () => api.resetPosition();
+api.on('link', (say) => { link = say; renderList(); });

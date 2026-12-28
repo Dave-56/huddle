@@ -89,3 +89,7 @@ hr.turn{border:0;height:1px;background:var(--line);margin:16px 0}
 @media(max-width:340px){.hint,.r .t{display:none}}
 .icon{width:26px;height:26px;border:0;border-radius:50%;background:none;color:var(--gray);display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .icon:hover{background:var(--stone);color:var(--ink)}
+
+/* packaged app: one line when Claude Code can't be connected to Huddle (not installed, or the app is not in Applications yet) */
+.note{margin:8px 8px 0;padding:9px 12px;border-radius:10px;background:var(--orange-bg);color:var(--orange-text);font-size:12.5px;line-height:1.35;-webkit-user-select:text;user-select:text}
+.note .older{padding:6px 0 0;color:var(--orange-text)}

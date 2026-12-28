@@ -27,6 +27,9 @@ func emit(_ obj: [String: Any]) {
 func finish(_ text: String) -> Never { audioFile = nil /* closes the file */; emit(["t": "final", "text": text]); exit(0) }
 func fail(_ msg: String) -> Never { emit(["t": "error", "msg": msg]); exit(1) }
 
+// --check: prove the app starts from where it is installed, then quit before asking macOS for anything (release self-test).
+if args.contains("--check") { emit(["t": "check", "ok": true]); exit(0) }
+
 let engine = AVAudioEngine()
 var request = SFSpeechAudioBufferRecognitionRequest()
 request.shouldReportPartialResults = true

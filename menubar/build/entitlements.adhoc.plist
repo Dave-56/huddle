@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Electron (V8) under the hardened runtime -->
+  <key>com.apple.security.cs.allow-jit</key><true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
+  <!-- Huddle drives Comet / Chrome / Terminal with AppleScript (ChatGPT, Claude.ai and Grok chats; "Open session") -->
+  <key>com.apple.security.automation.apple-events</key><true/>
+  <!-- Huddle Listen records the microphone for on-device speech to text -->
+  <key>com.apple.security.device.audio-input</key><true/>
+  <!-- Ad-hoc builds only: with no Team ID, the hardened runtime would refuse to load Electron's own frameworks. -->
+  <key>com.apple.security.cs.disable-library-validation</key><true/>
+  <!-- Speech Recognition and Input Monitoring (Huddle Keys) need no entitlement outside the App Sandbox: macOS asks the user. -->
+</dict>
+</plist>
