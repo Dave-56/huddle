@@ -134,7 +134,7 @@ function check(g, { mail = [], waiting = () => new Map(), list = () => [], age =
     let state = x.state, session = x.session, ev = null;
     const was = (sig) => (x.told || []).includes(sig); // a group has two sources of news (its mail, the session itself): every one told is remembered
     const own = !!m && (m.id === x.msg || m.goal === g.id); // Huddle sent this for the goal. Anything else the user sent themselves, and its answer is read to them as usual
-    if (m && ['queued', 'held', 'waking'].includes(m.status)) {
+    if (m && ['queued', 'waking'].includes(m.status)) {
       if (age(m.id) > QUIET_MS) { state = 'failed'; ev = { sig: `quiet:${m.id}`, kind: 'quiet', line: 'has shown no sign of life for 45 minutes. It may have died.' }; }
       else state = 'working';
     } else if (m && m.status === 'failed') { state = 'failed'; ev = { sig: `failed:${m.id}`, kind: 'failed', mail: true, line: `could not run: ${one(m.error, 300) || 'no reason given'}` }; }

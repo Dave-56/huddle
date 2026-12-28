@@ -1,9 +1,8 @@
-// Voice: runs HuddleListen.app (on-device speech), works out who you mean, speaks answers aloud.
-const { spawn, execFile } = require('node:child_process');
+// Voice: runs HuddleListen.app (on-device speech) and speaks answers aloud.
+const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const sessions = require('../pipe/sessions');
 
 const APP = require('./paths').listenApp;
 
@@ -48,57 +47,8 @@ function listen(onEvent, opts = {}) {
 
 const strip = (s) => s.replace(/[.!?,]+$/, '').trim();
 
-// Turn what was said into an action.
-// ctx.last = { id, name } of the session that answered most recently (within a few minutes), ctx.lastReply = its text.
-function understand(said, ctx) {
-  const text = said.trim();
-  if (!text) return { kind: 'nothing' };
-  // Only a short stand-alone "cancel" cancels; "stop showing the number…" is a real request.
-  if (/^(cancel|never ?mind|stop|forget it)\b[\s.!,]*(that|it|this)?[\s.!]*$/i.test(text)) return { kind: 'cancel' };
-  let m = text.match(/^(?:send|forward|share)\s+(?:that|this|it)\s+(?:to|with)\s+(.+)$/i);
-  if (m && ctx.lastReply) {
-    const r = sessions.resolve(strip(m[1]));
-    const to = r.match || r.candidates[0];
-    if (to) return { kind: 'send', to, message: `Forwarded from ${ctx.last.name}:\n\n${ctx.lastReply}` };
-  }
-  // "send agentphone's last answer to branch" / "tell agentphone to send its answer to the chatgpt chat"
-  m = text.match(/^(?:hey\s+)?(?:send|forward|pass|share)\s+(?:the\s+)?(.+?)(?:'s|s'|s)?\s+(?:last\s+|latest\s+)?(?:answer|reply|response|message)\s+(?:over\s+)?(?:to|into|with)\s+(?:the\s+|my\s+)?(.+?)[.!?]*$/i)
-    || text.match(/^(?:hey\s+)?(?:tell|ask)\s+(?:the\s+)?(.+?)\s+to\s+(?:send|forward|pass|share)\s+(?:its|their|his|her|the|that)?\s*(?:last\s+|latest\s+)?(?:answer|reply|response|message)?\s*(?:over\s+)?(?:to|into|with)\s+(?:the\s+|my\s+)?(.+?)[.!?]*$/i);
-  if (m) return { kind: 'forward', from: strip(m[1]), to: strip(m[2]) };
-  const body = text.replace(/^(?:hey\s+)?(?:ask|tell|message|check with|send to)\s+/i, '');
-  const asked = body !== text;
-  // "ask signals and agentphone to agree on X" / "ask farza, signals and layer whether …" → a group room.
-  // Names = short pieces joined by "," / "and", ending where the question starts.
-  const room = asked && /^((?:[\w.-]+(?:\s+[\w.-]+){0,3})(?:\s*,\s*[\w.-]+(?:\s+[\w.-]+){0,3})*\s*,?\s+and\s+(?:the\s+)?[\w.-]+(?:\s+[\w.-]+){0,3}?)(?:\s+sessions?)?\s*(?:[,:]\s*|\s+(?=(?:to|about|whether|if|what|how|why|who|which|when|should|do|does|did|is|are|can|could|would|will)\b))([\s\S]+)$/i.exec(body);
-  if (room) {
-    const names = room[1].split(/\s*,\s*|\s+and\s+/i).map(n => strip(n.replace(/^the\s+/i, '').replace(/\s+sessions?$/i, ''))).filter(Boolean);
-    const message = room[2].replace(/^(?:to\s+|that\s+|whether\s+|if\s+)/i, '').trim();
-    if (names.length >= 2 && names.length <= 5 && message) return { kind: 'room', names, message };
-  }
-  const words = body.replace(/^(?:the\s+)/i, '').split(/\s+/);
-  for (let n = Math.min(5, words.length - 1); n >= 1; n--) {
-    const name = strip(words.slice(0, n).join(' ').replace(/\s+session$/i, ''));
-    const r = sessions.resolve(name);
-    if (r.match) {
-      let msg = words.slice(n).join(' ').replace(/^(?:session\s+)?(?:to\s+|that\s+|whether\s+|if\s+)?/i, '').trim();
-      return { kind: 'send', to: r.match, message: msg || text };
-    }
-  }
-  if (asked) {
-    const r = sessions.resolve(strip(words.slice(0, 2).join(' ')));
-    if (r.candidates.length) return { kind: 'choose', candidates: r.candidates.slice(0, 3), message: words.slice(1).join(' ') };
-  }
-  if (ctx.last) return { kind: 'send', to: ctx.last, message: text, reply: true };
-  // No name: a new session. A short fragment with no name is almost always speech-to-text mishearing ("Aba for sure"),
-  // so don't start a session for it. Saying "new session …" first always starts one.
-  const forced = /^(?:start\s+)?(?:a\s+)?new session[,:]?\s+/i.exec(text);
-  if (forced) return { kind: 'who', message: text.slice(forced[0].length) || text };
-  if (text.split(/\s+/).length < 4) return { kind: 'unclear', heard: text };
-  return { kind: 'who', message: text };
-}
-
-// Speak an answer: Gemini Live's voice (the same key that hears you), else the Mac's built-in voice. No other service.
-let speaking = null, aborter = null;
+// Speak an answer: Gemini Live's voice (the same key that hears you). No other service, and never the Mac's built-in voice.
+let aborter = null;
 // A player for sound that arrives in pieces (main.js gives one: a hidden window): { start(id), chunk(id, bytes), end(id, done), stop() }.
 // With it the answer starts playing as soon as its first piece arrives, instead of after the whole file is fetched.
 let player = null, said = 0, onFirst = null;
@@ -160,7 +110,7 @@ async function say(text, { max = 900, done = null } = {}) {
   if (player && await gemini(short, ac, done, t0)) return;
   if (ac === aborter) { aborter = null; try { noVoice(); } catch {} ended(done); }
 }
-function stopSaying() { if (aborter) { aborter.abort(); aborter = null; } if (speaking) { speaking.kill(); speaking = null; } said++; try { player?.stop(); } catch {} }
+function stopSaying() { if (aborter) { aborter.abort(); aborter = null; } said++; try { player?.stop(); } catch {} }
 
 const drop = (audio) => { if (audio) fs.rmSync(audio, { force: true }); };
-module.exports = { listen, understand, say, stopSaying, drop, usePlayer, RATE, cutIn: (hooks) => { cutHooks = hooks; }, endCutIn, onFirst: (fn) => { onFirst = fn; }, onNoVoice: (fn) => { noVoice = fn; }, liveIs: (l) => { gem = l; } /* tests */ };
+module.exports = { listen, say, stopSaying, drop, usePlayer, RATE, cutIn: (hooks) => { cutHooks = hooks; }, endCutIn, onFirst: (fn) => { onFirst = fn; }, onNoVoice: (fn) => { noVoice = fn; }, liveIs: (l) => { gem = l; } /* tests */ };

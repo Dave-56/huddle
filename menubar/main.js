@@ -101,7 +101,7 @@ function deliverNow(m) {
 }
 const NODE_ENV = () => ({ ...process.env, ELECTRON_RUN_AS_NODE: '1', HUDDLE_QUIET: '1' });
 function sendTo(target, text) {
-  if (target.room) { tell(`group started: ${target.name}`); const m = team.start({ from: ME, members: target.room, question: text, job: target.job || null, env: NODE_ENV() }); setTimeout(pushPills, 50); return m; }
+  if (target.room) { tell(`group started: ${target.name}`); const m = team.start({ from: ME, members: target.room, question: text, job: target.job || null, env: NODE_ENV() }); return m; }
   const t = sessions.list().find(s => s.id === target.id) || target;
   // A background session stopped on a question: your words are its answer, handed to the session itself (never a copy).
   const w = t.id ? sessions.waiting().get(t.id) : null;
@@ -109,45 +109,17 @@ function sendTo(target, text) {
   const m = mailbox.create({ from: ME, to: { id: t.id, name: t.name, cwd: t.cwd, ...(['grok', 'codex'].includes(t.source) && { source: t.source }) }, text });
   deliverNow(m);
   tell(`sent → ${t.name}`);
-  setTimeout(pushPills, 50);
   return m;
 }
 
-// ---- working pills: one per request still running, answers grow into a card ----
-let pills, pillsH = 0, pillsHover = false;
-const PW = 380, MAX_CARDS = 3;
-const cards = new Set(); // answers shown as cards until you close them (✕) or open them
-function pillsState() {
-  const mine = mailbox.all().filter(m => m.from.name === ME.name && !m.team && !(m.room && ['waking', 'queued', 'asking'].includes(m.status)));
-  const now = Date.now();
-  const working = mine.filter(m => ['queued', 'waking', 'held'].includes(m.status) && now - Date.parse(m.createdAt) < 30 * 60000)
-    .map(m => ({ id: m.id, name: m.to.name, faceId: m.to.id || m.id, status: m.status, activity: m.activity || null, since: Date.parse(m.createdAt) }));
-  const cardList = [...cards].map(id => mailbox.get(id)).filter(Boolean).reverse().slice(0, MAX_CARDS)
-    .map(m => ({ id: m.id, name: m.to.name, faceId: m.to.id || m.id, toId: m.to.id, reply: m.reply, took: Date.parse(m.answeredAt) - Date.parse(m.createdAt) }));
-  return { working: working.reverse(), cards: cardList };
-}
-function placePills() {
-  if (!pills || pills.isDestroyed()) return;
-  // While you talk (or Huddle asks you something) only the voice bubble shows; cards come back after.
-  return pills.hide(); // the wave is the only thing on screen; answers are spoken, read them in the dropdown
-  const p = under(PW, pillsH);
-  const y = bubble && bubble.isVisible() ? bubble.getBounds().y + bubble.getBounds().height + 6 : p.y;
-  pills.setBounds({ x: p.x, y, width: PW, height: Math.min(pillsH, 680) }, false);
-  if (!pills.isVisible()) pills.showInactive();
-}
-function pushPills() { if (pills && !pills.isDestroyed()) pills.webContents.send('pills', pillsState()); placePills(); }
-// The bubble grows with what you say; its top stays put and the pills move down with it.
+// The bubble grows with what you say; its top stays put.
 let bubbleH = BH;
 ipcMain.handle('bubble-size', (_e, h) => {
   bubbleH = Math.max(60, Math.min(Math.ceil(h), 620));
   if (!bubble || bubble.isDestroyed()) return;
   const b = bubble.getBounds();
-  if (b.height !== bubbleH) { bubble.setBounds({ ...b, height: bubbleH }, false); placePills(); }
+  if (b.height !== bubbleH) { bubble.setBounds({ ...b, height: bubbleH }, false); }
 });
-ipcMain.handle('pills-size', (_e, h) => { pillsH = Math.ceil(h); placePills(); });
-ipcMain.handle('pills-open', (_e, id) => { cards.delete(id); mailbox.update(id, { seen: true }); showDropdown(id); pushPills(); });
-ipcMain.handle('pills-dismiss', (_e, id) => { voice.stopSaying(); /* × also stops it reading aloud */ cards.delete(id); mailbox.update(id, { seen: true }); announce(); pushPills(); });
-ipcMain.handle('pills-hover', (_e, on) => { pillsHover = on; });
 
 // New answers to things asked from the menu bar: answer card + notification + read aloud.
 function announce() {
@@ -418,7 +390,6 @@ function askChat(to, body) {
       } catch (e) { mailbox.update(rec.id, { status: 'failed', error: elsewhere.plain(e) }); }
     })();
   }
-  setTimeout(pushPills, 50);
   return rec;
 }
 async function findChat(id) { return (await elsewhere.list()).find(c => c.id === id) || null; }
@@ -494,7 +465,7 @@ function showWork(ev) {
   if (win && win.isVisible()) return; // expanded: the dropdown is on screen instead of the wave
   shown++;
   if (!bubble.isVisible()) { const p = under(BW, BH); bubble.setBounds({ x: p.x, y: p.y, width: BW, height: bubbleH }, false); bubble.showInactive(); }
-  toBubble({ t: 'work', ...ev }); placePills();
+  toBubble({ t: 'work', ...ev });
 }
 const short1 = (n) => String(n || '').split(' · ')[0].split(' ')[0];
 // Who answered, as Huddle says and shows it. Huddle only carries the message, so the speaker is the agent itself:
@@ -534,7 +505,7 @@ function showNoVoice() {
   if (win?.isVisible()) win.webContents.send('voice');
   hideBubble(6000);
 }
-function hideBubble(ms = 0) { const e = shown; setTimeout(() => { if (e !== shown || talking) return; if (bubble && !listening && !pendingSend) bubble.hide(); placePills(); }, ms); }
+function hideBubble(ms = 0) { const e = shown; setTimeout(() => { if (e !== shown || talking) return; if (bubble && !listening && !pendingSend) bubble.hide(); }, ms); }
 function ctx() { return last && Date.now() - last.at < 10 * 60000 ? last : null; }
 
 // The streaming way to understand you (pipe/live.js): Gemini hears you as you speak and has the plan about half a second
@@ -721,7 +692,7 @@ function startVoice(opts = {}) {
   if (pendingSend) return cancelVoice('you started talking again before it sent');
   if (listening) return listening.stop();
   if (!opts.call) win.hide();
-  const p = under(BW, BH); bubble.setBounds({ x: p.x, y: p.y, width: BW, height: bubbleH }, false); bubble.showInactive(); placePills();
+  const p = under(BW, BH); bubble.setBounds({ x: p.x, y: p.y, width: BW, height: bubbleH }, false); bubble.showInactive();
   toBubble({ t: 'state', status: 'Listening…', mode: 'live', mic: true, hint: opts.hold ? 'Let go of ⌥ to send' : opts.call ? 'Hands-free. Say "close" when you are done.' : opts.follow ? 'Just talk. Say nothing and it closes.' : 'Stop talking to send' });
   toBubble({ t: 'partial', text: '' }); toBubble({ t: 'target', name: null });
   let lv = null;
@@ -1283,7 +1254,7 @@ let folded = false; // the bubble was swapped for the menu; minimizing brings th
 ipcMain.handle('bubble-expand', () => { shown++; folded = true; bubble.hide(); showDropdown(working || null); });
 function restoreWave() {
   if (listening || !bubble || bubble.isDestroyed()) return;
-  if (folded) { folded = false; shown++; bubble.showInactive(); placePills(); if (!(working || talking || pending || pendingSend)) hideBubble(4000); return; }
+  if (folded) { folded = false; shown++; bubble.showInactive(); if (!(working || talking || pending || pendingSend)) hideBubble(4000); return; }
   if (lastWork && (working || talking) && !pendingSend) showWork({ ...lastWork, force: true });
 }
 // Opening a row makes it who you talk to: hold ⌥ and your words go to it. If it is waiting on you, they are its answer.
@@ -1356,10 +1327,6 @@ app.whenReady().then(() => {
   bubble = new BrowserWindow({ ...common, width: BW, height: BH, focusable: false, webPreferences: { preload: path.join(__dirname, 'bubble-preload.js'), contextIsolation: true } });
   startSpeaker();
   bubble.loadFile('bubble.html');
-  pills = new BrowserWindow({ ...common, width: PW, height: 60, focusable: false, hasShadow: false, vibrancy: undefined, webPreferences: { preload: path.join(__dirname, 'pills-preload.js'), contextIsolation: true } });
-  pills.loadFile('pills.html');
-  pills.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  pills.webContents.once('did-finish-load', pushPills);
   bubble.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   if (process.env.HUDDLE_SNAPSHOT) { // dev only: render the dropdown (or bubble) to a PNG and quit
     const target = process.env.HUDDLE_SNAPSHOT_BUBBLE ? bubble : win;
@@ -1382,7 +1349,6 @@ app.whenReady().then(() => {
   if (!process.env.HUDDLE_SNAPSHOT && !process.env.HUDDLE_DEV && !fs.existsSync(paths.listenApp)) buildHelper('listen', paths.listenApp).catch(e => fail('mic helper', `${e.message} → run: sh menubar/listen/build.sh`)); // the mic helper, same story
   if (!process.env.HUDDLE_SNAPSHOT && settings.optionKey !== 'off') watchOption();
   if (!process.env.HUDDLE_SNAPSHOT) runSetup();
-  for (const m of mailbox.all()) if (m.status === 'held') deliverNow(m); // left over from v0.1
   announce();
   refreshChats(); setInterval(refreshChats, 15000);
   // The map (pipe/map.js): what each session is about, kept fresh in the background. One short Claude call at a time, only when something moved.
@@ -1396,7 +1362,7 @@ app.whenReady().then(() => {
   // A Claude.ai / Dot answer Huddle was waiting on when it quit can't be picked up again: don't leave it "Working" forever.
   for (const m of mailbox.all()) if (m.chatJob && m.status === 'waking') mailbox.update(m.id, { status: 'failed', error: `Huddle restarted while ${m.to.name} was answering. Check the chat.` });
   // The heartbeat. On quit the windows are destroyed a moment before the app goes: a tick in that gap must not touch them.
-  const beat = setInterval(() => { if (win.isDestroyed()) return; announce(); tickDecide(); tickWork(); tickGoals(); runChatGPT(); pushPills(); if (win.isVisible()) win.webContents.send('tick'); }, 1500);
+  const beat = setInterval(() => { if (win.isDestroyed()) return; announce(); tickDecide(); tickWork(); tickGoals(); runChatGPT(); if (win.isVisible()) win.webContents.send('tick'); }, 1500);
   app.on('will-quit', () => clearInterval(beat));
 });
 // A Claude Code session asked ChatGPT (huddle_chatgpt): run it here, where Huddle has the Automation grant for Comet.

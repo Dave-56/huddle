@@ -80,7 +80,7 @@ function splitTitle(text) {
 (async () => {
   const id = process.argv[2];
   const m = mailbox.get(id);
-  if (!m || !['queued', 'held'].includes(m.status)) return;
+  if (!m || m.status !== 'queued') return;
   // Never resume an open session in place (it splits it). Ask a copy instead: same memory, original untouched.
   const grok = require('./grok'), codex = require('./codex');
   const isGrok = m.to.source === 'grok' || (m.to.source !== 'codex' && !!grok.find(m.to.id)); // a Grok session: woken with Grok's own headless resume

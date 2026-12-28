@@ -37,7 +37,7 @@ function wireVoice() {
 let setup = null;
 const setupLine = () => { const todo = setup && (setup.started ? ['finish the tour'] : [setup.chats && 'browser chats', setup.voice && 'hold ⌥ to talk'].filter(Boolean)); return todo && todo.length ? `<button class="older" id="setup" title="Open Huddle’s setup screens">Set up: ${todo.join(', ')}<span>›</span></button>` : ''; };
 
-const VERB = { sent: 'sent', queued: 'sending', waking: 'thinking…', held: 'sending', answered: 'answered', asking: 'waiting for you', failed: "couldn't deliver" };
+const VERB = { sent: 'sent', queued: 'sending', waking: 'thinking…', answered: 'answered', asking: 'waiting for you', failed: "couldn't deliver" };
 // Plain one-glance text: no markdown, no newlines.
 const plain = (t) => String(t ?? '').replace(/```[\s\S]*?```/g, ' ').replace(/`([^`]*)`/g, '$1').replace(/\*\*([^*]+)\*\*/g, '$1')
   .replace(/^\s*(#+|[-*]|\d+\.)\s+/gm, '').replace(/\s+/g, ' ').trim();
@@ -74,7 +74,7 @@ function items() {
     else if (tone === 'failed') verb = 'Didn\u2019t send';
     else if (tone === 'answered') verb = 'Answered';
     else if (tone === 'working') {
-      const mine = m && ['queued', 'waking', 'held'].includes(m.status) && Date.now() - ts(m.createdAt) < 35 * 60000; // Huddle is waiting on it
+      const mine = m && ['queued', 'waking'].includes(m.status) && Date.now() - ts(m.createdAt) < 35 * 60000; // Huddle is waiting on it
       verb = (mine ? m.activity : x.turn?.doing) || 'Thinking';
       const since = mine ? ts(m.createdAt) : x.turn?.askAt; sub = ''; x.since = since || 0;
     } else if (done) sub = plain(done.from === 'session' ? x.turn.text : m.say || m.reply);
@@ -153,7 +153,7 @@ function fillDetail() {
   const t = group(acts).find(x => x.key === openAct) || null, s = team.find(x => x.id === openAct) || chats.find(x => x.id === openAct);
   if (!t && !s) return closeDetail();
   const m = t && t.latest, who = m ? m.to : s, room = m && m.room;
-  const mAt = m ? ts(m.answeredAt || m.createdAt) : 0, inFlight = m && ['queued', 'waking', 'held'].includes(m.status);
+  const mAt = m ? ts(m.answeredAt || m.createdAt) : 0, inFlight = m && ['queued', 'waking'].includes(m.status);
   const mineNewer = own && !inFlight && Math.max(own.at || 0, own.askAt || 0) > mAt ? own : null;
   const last = t && t.all.slice().reverse().find(x => x.status === 'answered');
   const busy = mineNewer && mineNewer.state === 'working', when = mineNewer ? (busy ? 0 : mineNewer.at || mineNewer.askAt) : mAt || ts(s?.lastActive);
