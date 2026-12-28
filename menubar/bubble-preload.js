@@ -5,4 +5,5 @@ contextBridge.exposeInMainWorld('bubble', {
   size: (h) => ipcRenderer.invoke('bubble-size', h),
   expand: () => ipcRenderer.invoke('bubble-expand'),
   cancel: () => ipcRenderer.invoke('voice-cancel'),
+  drag: (phase) => ipcRenderer.send('bubble-drag', phase),
 });

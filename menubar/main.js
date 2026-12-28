@@ -75,6 +75,33 @@ function savedBounds() {
   const onScreen = b.x < d.x + d.width - 40 && b.x + b.width > d.x + 40 && b.y >= d.y - 4 && b.y < d.y + d.height - 40;
   return onScreen ? b : null;
 }
+// Where the wave goes: where you dragged it, if that spot is still on a screen; else under the tray icon.
+function bubbleSpot() {
+  const s = settings.bubble;
+  if (!s) return under(BW, BH);
+  const d = screen.getDisplayMatching({ x: s.x, y: s.y, width: BW, height: BH }).workArea;
+  const onScreen = s.x < d.x + d.width - 40 && s.x + BW > d.x + 40 && s.y >= d.y - 4 && s.y < d.y + d.height - 40;
+  return onScreen ? s : under(BW, BH);
+}
+function placeBubble() { const p = bubbleSpot(); bubble.setBounds({ x: p.x, y: p.y, width: BW, height: bubbleH }, false); }
+// Drag the wave anywhere: bubble.js says start / move / end, the pointer's own spot on screen says where. It stays where
+// you drop it (settings.bubble); dropped back by its home under the tray icon, it lives there again and follows the icon.
+let drag = null;
+ipcMain.on('bubble-drag', (_e, phase) => {
+  if (!bubble || bubble.isDestroyed()) return;
+  const c = screen.getCursorScreenPoint();
+  if (phase === 'start') { const b = bubble.getBounds(); drag = { dx: c.x - b.x, dy: c.y - b.y }; return; }
+  if (!drag) return;
+  const d = screen.getDisplayNearestPoint(c).workArea;
+  let x = Math.min(Math.max(c.x - drag.dx, d.x - BW + 60), d.x + d.width - 60), y = Math.min(Math.max(c.y - drag.dy, d.y), d.y + d.height - 60);
+  if (phase === 'end') {
+    drag = null;
+    const home = under(BW, BH);
+    if (Math.abs(x - home.x) < 28 && Math.abs(y - home.y) < 28) { ({ x, y } = home); delete settings.bubble; } else settings.bubble = { x, y };
+    saveSettings();
+  }
+  bubble.setBounds({ x, y, width: BW, height: bubbleH }, false);
+});
 let saveTimer = null;
 function rememberBounds() { clearTimeout(saveTimer); saveTimer = setTimeout(() => { settings.panel = win.getBounds(); saveSettings(); }, 300); }
 function showDropdown(focusId) {
@@ -464,7 +491,7 @@ function showWork(ev) {
   lastWork = ev;
   if (win && win.isVisible()) return; // expanded: the dropdown is on screen instead of the wave
   shown++;
-  if (!bubble.isVisible()) { const p = under(BW, BH); bubble.setBounds({ x: p.x, y: p.y, width: BW, height: bubbleH }, false); bubble.showInactive(); }
+  if (!bubble.isVisible()) { placeBubble(); bubble.showInactive(); }
   toBubble({ t: 'work', ...ev });
 }
 const short1 = (n) => String(n || '').split(' · ')[0].split(' ')[0];
@@ -501,7 +528,7 @@ function showNoVoice() {
     : v.why === 'off' ? ['Huddle has no voice yet', 'Click the Huddle icon to add your Gemini key.']
     : ["Can't reach Huddle's voice", 'Check your connection, then try again.'];
   talking = false; toBubble({ t: 'state', status, mode: 'err', hint });
-  const p = under(BW, BH); bubble.setBounds({ x: p.x, y: p.y, width: BW, height: bubbleH }, false); bubble.showInactive();
+  placeBubble(); bubble.showInactive();
   if (win?.isVisible()) win.webContents.send('voice');
   hideBubble(6000);
 }
@@ -623,7 +650,7 @@ function onMic(b) {
 // you say. Works on speakers: the mic does not hear Huddle (above). Off: "cutIn": "off" in ~/Huddle/menubar.json.
 let cut = null; // { state: 'armed' | 'listening', feed, handle, at, timer }
 const cutInOn = () => liveOn() && settings.cutIn !== 'off' && !!ear && (!micNo || call.active);
-const callWave = () => { if (!call.active || !bubble || bubble.isDestroyed()) return; toBubble({ t: 'partial', text: '' }); toBubble({ t: 'state', status: 'Listening…', mode: 'live', mic: true, hint: 'Hands-free. Say "close" when you are done.' }); if (!bubble.isVisible()) { const p = under(BW, BH); bubble.setBounds({ x: p.x, y: p.y, width: BW, height: bubbleH }, false); bubble.showInactive(); placePills(); } };
+const callWave = () => { if (!call.active || !bubble || bubble.isDestroyed()) return; toBubble({ t: 'partial', text: '' }); toBubble({ t: 'state', status: 'Listening…', mode: 'live', mic: true, hint: 'Hands-free. Say "close" when you are done.' }); if (!bubble.isVisible()) { placeBubble(); bubble.showInactive(); } };
 function endCut(c, why) { // you cancelled, or it never heard you stop
   if (cut !== c) return;
   cut = null; clearTimeout(c.timer); voice.endCutIn(); micSync();
@@ -645,7 +672,7 @@ voice.cutIn({
     c.timer = setTimeout(() => endCut(c, 'no end of speech'), 30000);
     trace('cut in', micState());
     if (win.isVisible()) win.hide();
-    const p = under(BW, BH); bubble.setBounds({ x: p.x, y: p.y, width: BW, height: bubbleH }, false); bubble.showInactive();
+    placeBubble(); bubble.showInactive();
     toBubble({ t: 'state', status: 'Listening…', mode: 'live', mic: true, hint: 'Stop talking to send' }); toBubble({ t: 'partial', text: '' });
   },
   heard(text, _line, ms = null) {
@@ -770,7 +797,7 @@ function startVoice(opts = {}) {
   if (pendingSend) return cancelVoice('you started talking again before it sent');
   if (listening) return listening.stop();
   win.hide();
-  const p = under(BW, BH); bubble.setBounds({ x: p.x, y: p.y, width: BW, height: bubbleH }, false); bubble.showInactive();
+  placeBubble(); bubble.showInactive();
   toBubble({ t: 'state', status: 'Listening…', mode: 'live', mic: true, hint: opts.hold ? 'Let go of ⌥ to send' : opts.follow ? 'Just talk. Say nothing and it closes.' : 'Stop talking to send' });
   toBubble({ t: 'partial', text: '' }); toBubble({ t: 'target', name: null });
   let lv = null;
@@ -1319,7 +1346,7 @@ ipcMain.handle('voice-key', async () => { const r = await geminiKey.use(clipboar
 ipcMain.handle('voice-get-key', () => shell.openExternal(geminiKey.WHERE));
 ipcMain.handle('voice-upgrade', async () => { try { shell.openExternal(await cloud.checkout()); return { ok: true }; } catch (e) { return { ok: false, why: e.message }; } });
 ipcMain.handle('hide', () => win.hide());
-ipcMain.handle('reset-position', () => { delete settings.panel; saveSettings(); const p = under(W, H); win.setBounds({ x: p.x, y: p.y, width: W, height: H }, true); });
+ipcMain.handle('reset-position', () => { delete settings.panel; delete settings.bubble; saveSettings(); if (bubble && !bubble.isDestroyed()) placeBubble(); const p = under(W, H); win.setBounds({ x: p.x, y: p.y, width: W, height: H }, true); });
 ipcMain.handle('voice-cancel', () => { if (call.active) { call.held = null; endCall('you clicked the wave'); } cancelVoice(); });
 // Click the wave while Huddle is working/speaking = expand to the full dropdown; minimize (or click away) = back to the wave.
 let folded = false; // the bubble was swapped for the menu; minimizing brings the same screen back

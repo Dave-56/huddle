@@ -62,4 +62,14 @@ const cs = getComputedStyle(document.body), MARGIN = parseFloat(cs.paddingTop) +
 function fit() { const h = $('b').offsetHeight + MARGIN; if (h !== lastH) { lastH = h; window.bubble.size(h); } }
 new ResizeObserver(fit).observe($('b'));
 function setMode(m) { mode = m; $('b').title = m === 'live' ? 'Click to cancel' : 'Click to open the list'; }
-$('b').onclick = () => (mode === 'live' ? window.bubble.cancel() : window.bubble.expand());
+// Drag the wave to move it; it stays where you drop it. A press that moves less than 4px is still a click.
+let press = null, dragged = false;
+$('b').addEventListener('pointerdown', (e) => { if (e.button !== 0) return; press = { x: e.screenX, y: e.screenY, moving: false }; dragged = false; $('b').setPointerCapture(e.pointerId); window.bubble.drag('start'); });
+$('b').addEventListener('pointermove', (e) => {
+  if (!press) return;
+  if (!press.moving && Math.hypot(e.screenX - press.x, e.screenY - press.y) < 4) return;
+  press.moving = dragged = true; window.bubble.drag('move');
+});
+const drop = () => { if (press && press.moving) window.bubble.drag('end'); press = null; };
+$('b').addEventListener('pointerup', drop); $('b').addEventListener('pointercancel', drop);
+$('b').onclick = () => { if (dragged) { dragged = false; return; } mode === 'live' ? window.bubble.cancel() : window.bubble.expand(); };
