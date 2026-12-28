@@ -13,13 +13,13 @@ const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 
 async function renderTeam() { team = await api.team(); renderList(); }
 
 let chats = [];
-async function renderElsewhere() { chats = await api.elsewhere(); setup = await api.setup().catch(() => null); voice = await api.voice().catch(() => null); renderList(); }
+async function renderElsewhere() { chats = await api.elsewhere(); setup = await api.setup().catch(() => null); voice = await api.voice().catch(() => null); link = await api.link().catch(() => null); renderList(); }
 // The voice line. With your own key there is nothing to show. With Huddle's own voice: how much of the month is used.
 // Used up or out of reach: it moves to the top and opens, with what you can do.
 let voice = null, voiceOpen = false, voiceNote = '';
 const mins = (s) => Math.floor((s || 0) / 60);
 function voiceLine() {
-  const v = voice; if (!v || v.own) return { top: '', foot: '' };
+  const v = voice; if (!v || v.own || (!v.why && !v.known)) return { top: '', foot: '' }; // not heard from the service yet: say nothing either way
   const out = v.why === 'used_up', down = v.why === 'offline', off = v.why === 'off';
   const label = out ? `${v.plan === 'plus' ? 'This month’s voice' : 'This month’s free voice'} is used up` : down ? 'Can’t reach Huddle’s voice' : off ? 'Huddle has no voice yet' : `Voice · ${mins(v.used)} of ${mins(v.limit)} min this month`;
   const open = out || off || voiceOpen;
@@ -101,6 +101,10 @@ function rowHtml(x) {
   return `<button class="r ${x.bucket === 'others' ? (x.open ? 'idle' : 'old') : x.bucket}" data-key="${esc(x.key)}" title="${esc(sourceLabel(sourceOf(x)) + ' \u00b7 ' + x.name + (x.sub ? '\n' + x.sub.slice(0, 400) : ''))}">${avatar(x)}
     <b class="nm">${esc(x.name)}</b><span class="sub">${verb}${esc(x.sub)}</span><span class="t">${when}</span></button>`;
 }
+// Packaged app only: Claude Code could not be connected to Huddle (not installed, or the app is not in Applications yet). One line, and a way to try again.
+let link = null;
+const linkLine = () => link ? `<div class="note">${esc(link)}<button class="older" id="linkRetry" title="Check again and connect Claude Code">Try again<span>›</span></button></div>` : '';
+
 let listItems = [];
 function renderList() {
   listItems = items();
@@ -113,6 +117,8 @@ function renderList() {
   $('list').innerHTML = !busy && others.length ? sec('YOUR TEAM', others.slice(0, 40)) : sec('NEEDS YOU', by('needs')) + sec('WORKING', by('working')) + fold('done', 'Done', by('done'), showDone) + fold('older', 'Others', others, showAll)
     || `<div class="empty">${tile('huddle', 44)}<b>No sessions found yet</b><span>Open a Claude Code session, or a ChatGPT or Claude chat in Comet or Chrome. It shows up here.</span></div>`;
   { const v = voiceLine(); $('list').insertAdjacentHTML('afterbegin', v.top); $('list').insertAdjacentHTML('beforeend', v.foot); wireVoice(); }
+  $('list').insertAdjacentHTML('afterbegin', linkLine());
+  if ($('linkRetry')) $('linkRetry').onclick = async () => { $('linkRetry').disabled = true; link = await api.linkRetry().catch(() => link); renderList(); };
   $('list').insertAdjacentHTML('beforeend', setupLine());
   if ($('setup')) $('setup').onclick = () => api.openSetup();
   if ($('older')) $('older').onclick = () => { showAll = !showAll; renderList(); };
@@ -195,3 +201,4 @@ api.on('tick', () => { renderTeam(); renderActivity(); });
 api.on('voice', async () => { voice = await api.voice().catch(() => voice); renderList(); });
 renderTeam(); renderElsewhere(); renderActivity();
 $('grip').ondblclick = () => api.resetPosition();
+api.on('link', (say) => { link = say; renderList(); });

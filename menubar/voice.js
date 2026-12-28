@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const sessions = require('../pipe/sessions');
 
-const APP = path.join(__dirname, 'listen', 'HuddleListen.app');
+const APP = require('./paths').listenApp;
 
 // Start listening. onEvent gets {t:'ready'|'level'|'partial'|'final'|'error', ...}. Returns {stop()}.
 // opts.pcm(buf): also get the sound itself as it arrives (16-bit, 16 kHz), for the streaming way (pipe/live.js). With it,

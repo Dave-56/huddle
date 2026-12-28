@@ -12,6 +12,8 @@ const marks = require('./marks');
 const dctx = require('./decide-context');
 const map = require('../pipe/map');
 const onboarding = require('./onboarding');
+const paths = require('./paths');
+const setup = require('./setup');
 const sessions = require('../pipe/sessions');
 const mailbox = require('../pipe/mailbox');
 const team = require('../pipe/team');
@@ -74,7 +76,7 @@ function toggle() { if (win.isVisible()) win.hide(); else showDropdown(); }
 
 function deliverNow(m) {
   // Electron's built-in Node runs the deliverer; HUDDLE_QUIET because this app posts its own notification.
-  const p = spawn(process.execPath, [path.join(__dirname, '..', 'pipe', 'deliver.js'), m.id], { detached: true, stdio: 'ignore', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', HUDDLE_QUIET: '1' } });
+  const p = spawn(process.execPath, [paths.deliver, m.id], { detached: true, stdio: 'ignore', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', HUDDLE_QUIET: '1' } });
   p.unref();
 }
 const NODE_ENV = () => ({ ...process.env, ELECTRON_RUN_AS_NODE: '1', HUDDLE_QUIET: '1' });
@@ -495,7 +497,7 @@ function tickWork() {
 let listening = null, pendingSend = null;
 const toBubble = (ev) => (ev.t !== 'level' && console.log('bubble', JSON.stringify(ev)), bubble) && bubble && !bubble.isDestroyed() && bubble.webContents.send('voice', ev); // pasted text is never logged
 // The voice, for the list: whose it is, how much of the month is used, and why it is not there when it is not.
-const voiceState = () => { const c = cloud.state(); return { own: !!live.key(), plan: c.plan, used: c.used, limit: c.limit, why: live.key() ? null : c.why }; };
+const voiceState = () => { const c = cloud.state(); return { own: !!live.key(), plan: c.plan, used: c.used, limit: c.limit, why: live.key() ? null : c.why, known: c.known }; };
 // Said on screen when there is no voice. What to do about it is in the list (the Voice line).
 function showNoVoice() {
   const v = voiceState();
@@ -1041,8 +1043,8 @@ function startSpeaker() {
 // ---- hold Option alone to talk, let go to send (HuddleKeys.app watches the key) ----
 const keys = { started: false, access: null, runs: 0, tick: null }; // access = what HuddleKeys said when it started (true / false); null = not heard yet
 function watchOption() { // may be called again (onboarding's "Check again"): a new watcher replaces the old one's file
-  const KEYS = path.join(__dirname, 'keys', 'HuddleKeys.app');
-  if (!fs.existsSync(KEYS)) return console.log('HuddleKeys not built: run menubar/keys/build.sh');
+  const KEYS = paths.keysApp;
+  if (!fs.existsSync(KEYS)) return console.log(`HuddleKeys not found at ${KEYS}: run menubar/keys/build.sh`);
   const out = path.join(os.tmpdir(), `huddle-keys-${process.pid}${keys.runs++ ? '-' + keys.runs : ''}.jsonl`);
   fs.writeFileSync(out, '');
   spawn('open', ['-n', '-g', KEYS, '--args', '--out', out, '--parent', String(process.pid)], { stdio: 'ignore' });
@@ -1152,7 +1154,25 @@ function appOf(pid) {
   return null;
 }
 
+// ---- first-run setup (the packaged app only): connect Claude Code and Grok to the bundled pipe; say so when it can't ----
+let setupSay = null, setupTold = null;
+async function runSetup() {
+  if (!paths.packaged || process.env.HUDDLE_NO_SETUP) return null;
+  const r = await setup.setup().catch(e => ({ claude: { state: 'failed' }, say: `Huddle setup failed: ${e.message}` }));
+  setupSay = r.say || null;
+  const note = setupSay || (r.claude.state === 'registered' ? r.claude.say : null); // quiet when nothing changed
+  if (note && note !== setupTold) { setupTold = note; const n = new Notification({ title: setupSay ? 'Huddle needs one thing' : 'Huddle is ready', body: note }); n.on('click', () => showDropdown()); n.show(); }
+  if (win && !win.isDestroyed()) win.webContents.send('link', setupSay);
+  return setupSay;
+}
+ipcMain.handle('link', () => setupSay);
+ipcMain.handle('link-retry', () => runSetup());
+
+// One Huddle at a time: a second copy would start a second key watcher on the same mailbox.
+if (paths.packaged && !process.env.HUDDLE_SELFTEST && !app.requestSingleInstanceLock()) app.exit(0);
+
 app.whenReady().then(() => {
+  if (process.env.HUDDLE_SELFTEST) return require('./selftest')(app); // release check: no tray, keys, mic or windows (see selftest.js)
   saveSettings();
   if (app.dock) app.dock.hide();
   tray = new Tray(trayImage());
@@ -1189,6 +1209,7 @@ app.whenReady().then(() => {
     { label: 'Read answers aloud', type: 'checkbox', checked: !!settings.speak, click: (i) => { settings.speak = i.checked; saveSettings(); if (!i.checked) { voice.stopSaying(); talking = false; } } },
     { type: 'separator' }, { label: 'Quit Huddle', click: () => app.quit() }])));
   if (!process.env.HUDDLE_SNAPSHOT && settings.optionKey !== 'off') watchOption();
+  if (!process.env.HUDDLE_SNAPSHOT) runSetup();
   for (const m of mailbox.all()) if (m.status === 'held') deliverNow(m); // left over from v0.1
   announce();
   refreshChats(); setInterval(refreshChats, 15000);
@@ -1202,7 +1223,9 @@ app.whenReady().then(() => {
   if (process.env.HUDDLE_DEV) require(path.resolve(process.env.HUDDLE_DEV))({ act, talk: startVoice, voice, bubble, win, mailbox, clipboard, decision: () => decision, showDropdown, brainIs: (b) => { boss = b; }, goals, optIs: (down) => { optDown = down; } }); // dev only: drive the app from a script (menubar/paste-test.js, decide-test.js)
   // A Claude.ai / Dot answer Huddle was waiting on when it quit can't be picked up again: don't leave it "Working" forever.
   for (const m of mailbox.all()) if (m.chatJob && m.status === 'waking') mailbox.update(m.id, { status: 'failed', error: `Huddle restarted while ${m.to.name} was answering. Check the chat.` });
-  setInterval(() => { announce(); tickDecide(); tickWork(); tickGoals(); runChatGPT(); pushPills(); if (win.isVisible()) win.webContents.send('tick'); }, 1500);
+  // The heartbeat. On quit the windows are destroyed a moment before the app goes: a tick in that gap must not touch them.
+  const beat = setInterval(() => { if (win.isDestroyed()) return; announce(); tickDecide(); tickWork(); tickGoals(); runChatGPT(); pushPills(); if (win.isVisible()) win.webContents.send('tick'); }, 1500);
+  app.on('will-quit', () => clearInterval(beat));
 });
 // A Claude Code session asked ChatGPT (huddle_chatgpt): run it here, where Huddle has the Automation grant for Comet.
 const chatgpt = require('../pipe/chatgpt');

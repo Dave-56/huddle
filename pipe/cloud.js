@@ -25,8 +25,9 @@ function install() {
 
 let net = (...a) => fetch(...a); // a test stands in for the network
 let passes = [], filling = null, changed = () => {};
+// known: has the service answered yet (until then nothing is claimed either way)
 // why: null = fine · 'used_up' = this month's voice is used · 'offline' = the service could not be reached · 'off' = switched off
-const state = { plan: 'free', used: 0, limit: 0, why: BASE() ? 'offline' : 'off', known: false };
+const state = { plan: 'free', used: 0, limit: 0, why: BASE() ? null : 'off', known: false };
 const tell = () => { try { changed({ ...state }); } catch {} };
 
 async function call(method, where, body) {
@@ -44,12 +45,12 @@ function fill() {
   if (filling) return filling;
   const want = AHEAD - live().length;
   if (want <= 0) return Promise.resolve();
-  const was = state.why;
+  const was = state.why, knew = state.known;
   filling = call('POST', '/v1/pass', { install: install(), n: want }).then((j) => {
     if (j.status === 200 && Array.isArray(j.passes)) { passes.push(...j.passes); learn(j); state.why = null; }
     else if (j.status === 402) { learn(j); state.why = 'used_up'; }
     else state.why = 'offline';
-  }, () => { state.why = 'offline'; }).finally(() => { filling = null; if (state.why !== was) tell(); });
+  }, () => { state.why = 'offline'; }).finally(() => { filling = null; if (state.why !== was || state.known !== knew) tell(); }); // also the first answer: the list can now show the count
   return filling;
 }
 
@@ -82,5 +83,5 @@ module.exports = {
   hope: () => !!BASE() && state.why !== 'used_up',    // could one be had: not switched off, and the month is not used up
   state: () => ({ ...state }),
   onChange: (fn) => { changed = fn; },
-  netIs: (f) => { net = f; passes = []; filling = null; code = null; Object.assign(state, { plan: 'free', used: 0, limit: 0, why: BASE() ? 'offline' : 'off', known: false }); }, // tests
+  netIs: (f) => { net = f; passes = []; filling = null; code = null; Object.assign(state, { plan: 'free', used: 0, limit: 0, why: BASE() ? null : 'off', known: false }); }, // tests
 };

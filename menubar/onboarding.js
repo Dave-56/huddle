@@ -17,7 +17,7 @@ const logic = require('./onboard-logic');
 
 const OW = 428, OH = 712; // the 400 × 680 card + the see-through margin its shadow sits in (base.css)
 const FILE = () => path.join(os.homedir(), 'Huddle', 'onboarding.json');
-const LISTEN = path.join(__dirname, 'listen', 'HuddleListen.app'), KEYS = path.join(__dirname, 'keys', 'HuddleKeys.app');
+const { listenApp: LISTEN, keysApp: KEYS } = require('./paths');
 const PANES = { mic: 'Privacy_Microphone', speech: 'Privacy_SpeechRecognition', keys: 'Privacy_ListenEvent', automation: 'Privacy_Automation' };
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 

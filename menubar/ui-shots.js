@@ -77,8 +77,8 @@ DROPDOWN['codex-sessions'] = { team: [session('s9', 'Billing webhooks', { source
 // setup left undone in onboarding: the dropdown's one line back into it
 DROPDOWN['setup-left'] = { ...DROPDOWN['idle-team'], chats: [], setup: { started: false, chats: true, voice: true } };
 // Huddle's own voice (no Gemini key of your own): the count at the foot, opened, and the stop at the top when it is used up or out of reach.
-DROPDOWN['voice-count'] = { ...DROPDOWN['needs-decision'], voice: { own: false, plan: 'free', used: 400, limit: 1200, why: null } };
-DROPDOWN['voice-count-open'] = { ...DROPDOWN['needs-decision'], voice: { own: false, plan: 'free', used: 400, limit: 1200, why: null }, js: "document.getElementById('vHead').click(); [!!document.querySelector('.vacts'), document.getElementById('vHead').textContent]" };
+DROPDOWN['voice-count'] = { ...DROPDOWN['needs-decision'], voice: { own: false, plan: 'free', used: 400, limit: 1200, why: null, known: true } };
+DROPDOWN['voice-count-open'] = { ...DROPDOWN['needs-decision'], voice: { own: false, plan: 'free', used: 400, limit: 1200, why: null, known: true }, js: "document.getElementById('vHead').click(); [!!document.querySelector('.vacts'), document.getElementById('vHead').textContent]" };
 DROPDOWN['voice-used-up'] = { ...DROPDOWN['needs-decision'], voice: { own: false, plan: 'free', used: 1204, limit: 1200, why: 'used_up' } };
 DROPDOWN['voice-used-up-plus'] = { ...DROPDOWN['needs-decision'], voice: { own: false, plan: 'plus', used: 7210, limit: 7200, why: 'used_up' } };
 DROPDOWN['voice-cannot-reach'] = { ...DROPDOWN['needs-decision'], voice: { own: false, plan: 'free', used: 400, limit: 1200, why: 'offline' } };
@@ -183,7 +183,7 @@ const obReply = { boot: () => ({ share: logic.shareLine(ob.share ? 'https://exam
   found: () => logic.found(ob.sessions || []), tools: () => ob.detected || [], chats: () => ob.chats, connect: () => ob.chats, voice: () => ob.voice, allow: () => ob.voice,
   suggest: () => ob.sug, run: () => ob.run, 'run-state': () => ob.run };
 for (const ch of ['boot', 'found', 'tools', 'step', 'answers', 'chats', 'connect', 'voice', 'allow', 'pane', 'suggest', 'run', 'run-state', 'run-reset', 'finish', 'close']) ipcMain.handle('onboard-' + ch, () => (ob.hang === ch ? never : obReply[ch] ? obReply[ch]() : null));
-for (const ch of ['team', 'activity', 'elsewhere', 'turn', 'seen', 'focus', 'unfocus', 'open-session', 'reset-position', 'hide', 'bubble-expand', 'voice-cancel', 'onboard-left', 'onboard-open', 'voice', 'voice-key', 'voice-get-key', 'voice-upgrade']) ipcMain.handle(ch, (_e, ...a) => (reply[ch] ? reply[ch](...a) : null));
+for (const ch of ['team', 'activity', 'elsewhere', 'turn', 'seen', 'focus', 'unfocus', 'open-session', 'reset-position', 'hide', 'bubble-expand', 'voice-cancel', 'onboard-left', 'onboard-open', 'voice', 'voice-key', 'voice-get-key', 'voice-upgrade', 'link', 'link-retry']) ipcMain.handle(ch, (_e, ...a) => (reply[ch] ? reply[ch](...a) : null));
 let bubbleWin = null;
 ipcMain.handle('bubble-size', (_e, h) => { if (bubbleWin) bubbleWin.setContentSize(BW, Math.max(60, Math.min(Math.ceil(h), 620))); }); // as main.js sizes it
 

@@ -3,3 +3,9 @@ node_modules/
 *.png
 .claude/
 node_modules
+
+# release build outputs (sh menubar/build/release.sh)
+menubar/dist/
+menubar/build/stage/
+menubar/build/icon.png
+*.dmg

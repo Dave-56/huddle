@@ -21,11 +21,11 @@ A small mascot appears in the menu bar (no Dock icon). Click it to see the list;
 5. The answer arrives as a notification **and is read aloud** (in Gemini's voice, see below. Turn it off: right-click the menu bar icon). Click the notification to open the full answer.
 6. Reply by just talking again: with no name, it goes to whoever answered last (within 10 min). "Send that to website" forwards the last answer.
 
-### Faster understanding: streaming to Gemini (on when a Gemini key is saved)
+### Faster understanding: streaming to Gemini
 
 The usual way waits until you stop, then asks Claude what you meant: several seconds. The streaming way sends the sound to Gemini's Live API **while you speak**; about 0.6 s after you stop it returns what it heard and the plan (who it is for, what to send) in one step. Measured 2026-12-22: 0.56 to 0.72 s after you stop, against 2.3 to 2.9 s for Claude's step alone.
 
-- It is on whenever a Gemini key is saved (`npm run key`: it asks for the key from https://aistudio.google.com/apikey and puts it in the Keychain). Turn it off: add `"live": "off"` to `~/Huddle/menubar.json` and restart Huddle (or start it with `HUDDLE_LIVE=off`). No key: the usual way, as before.
+- It is on whenever there is a Gemini voice: Huddle's own, or your own key (`npm run key`, or **Use the key I copied** in the list). Turn it off: add `"live": "off"` to `~/Huddle/menubar.json` and restart Huddle (or start it with `HUDDLE_LIVE=off`). No key: the usual way, as before.
 - What leaves the Mac for Google while it is on: the audio of each request, plus the same list Claude gets today (session names, what each was last asked and said, open chats, project folder names).
 - If Gemini gives no plan within 3 s (no connection, no key, nothing heard), the same request goes the usual way. The log shows `live {"ms":…,"heard":…}` for each request, or `live {"plan":null…}` on a fallback.
 - How: the mic helper already saves the recording as you speak; `pipe/caf.js` follows that growing file, `pipe/live.js` streams it over one WebSocket (`pipe/wsclient.js`) opened when you start talking and closed when the plan is back. Gemini's own spoken reply is never played.
@@ -130,7 +130,7 @@ Everything you say goes to one long-lived Claude agent (`pipe/chief.js`) that ke
 - It goes wrong or takes over 45 s: "Couldn't work that out", and the next thing you say starts a new agent, which is given the last few things said and the open goals. The old step is not asked instead, because it is the one that sent questions to sessions.
 - The brain's package is not installed (`cd pipe && npm install`): the old step is used, as before.
 - Back to the old step: `"brain": "old"` in `~/Huddle/menubar.json`, or start with `HUDDLE_BRAIN=old`.
-- The streaming way (Gemini, on when a key is saved) still makes its own plan; the brain is told what was said.
+- The streaming way (Gemini) still makes its own plan; the brain is told what was said.
 - One Claude call at a time: the map's refresh and the brain wait for each other.
 - `~/Huddle/brain.log` gets one line per thing you said: what the brain made of it, which sessions it opened, how long it took. It stays on this Mac.
 
