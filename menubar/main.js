@@ -850,7 +850,7 @@ function nowCtx(who) {
 // answers questions about your sessions itself. It can only read; what it plans is carried out below, as before.
 // The old step (pipe/brain.js) is used only when the brain cannot run on this Mac at all (its package is not installed),
 // or when "brain": "old" is in ~/Huddle/menubar.json (HUDDLE_BRAIN=old).
-let boss = null, mapJob = null; // mapJob = the map's Claude call while it runs: one Claude call at a time
+let boss = null, mapJob = null; // mapJob = the map's Claude call while it runs. What you say never waits for it.
 const brainOn = () => (process.env.HUDDLE_BRAIN || settings.brain) !== 'old';
 const hear = (line) => { if (boss) boss.note(line); }; // something the brain did not hear itself: told with the next thing you say
 // One line per thing you said, kept in ~/Huddle/brain.log (on this Mac only): what you said, what the brain made of it,
@@ -878,7 +878,6 @@ async function think(said, who, now, places) {
   thoughtBy = brainOn() ? 'brain' : 'old step';
   if (!brainOn()) return brain.understand(said, who, now, places);
   const t0 = Date.now();
-  if (mapJob) await mapJob;
   try {
     const p = await theBoss().understand(said, who, now, places);
     brainLog({ said, action: p.action, goal: p.goal?.id, to: p.to?.name, reply: p.reply || undefined, message: p.action === 'chat' ? undefined : p.message, confident: p.confident, card: decision?.from, keyless: keyless || undefined, opened: p.opened, chats: p.chats?.length ? p.chats : undefined, ms: p.ms, waited: Date.now() - t0 - p.ms });
@@ -963,7 +962,7 @@ async function act(said, ready = null) { // ready = the plan, when the streaming
       sendTo(p.to, p.message); toBubble({ t: 'state', status: `Sent. ${fname(p.to.name)} is on it.`, mode: 'ok', hint: '' }); hideBubble(900);
     });
   }
-  if (p.action === 'ask' && p.to) return isChat(p.to) ? typeIntoChat(p.to, p.message) : countdownSend(p.to, p.message);
+  if (p.action === 'ask' && p.to) return isChat(p.to) ? typeIntoChat(p.to, p.message) : countdownSend(p.to, p.message, { delay: 0 }); // one session, your own words: it goes at once
   if (p.action === 'new') { // a brand-new session: Codex or Claude Code, in the project you named (else your home folder)
     const tool = p.tool === 'codex' ? 'Codex' : 'Claude Code', where = p.folder ? ` in ${p.folder.name}` : '';
     return countdownSend(newSession(p.message, p.tool, p.folder), p.message, { going: `Starting ${tool}${where}…`, gone: `Started${where}. ${tool} is on it.` });
@@ -1051,9 +1050,10 @@ ${t.text}
 `);
   return file;
 }
-function countdownSend(target, message, { going = `Sending to ${fname(target.name)}…`, gone = `Sent. ${fname(target.name)} is on it.` } = {}) {
-  const DELAY = 1600;
+function countdownSend(target, message, { going = `Sending to ${fname(target.name)}…`, gone = `Sent. ${fname(target.name)} is on it.`, delay = 1600 } = {}) {
+  const DELAY = delay;
   toBubble({ t: 'target', name: target.name });
+  if (!DELAY) { sendTo(target, message); toBubble({ t: 'state', status: gone, mode: 'ok', hint: '' }); return hideBubble(1500); }
   toBubble({ t: 'state', status: going, mode: 'send', countdown: DELAY, hint: '' });
   pendingSend = setTimeout(() => {
     pendingSend = null;
@@ -1304,8 +1304,8 @@ app.whenReady().then(() => {
   announce();
   refreshChats(); setInterval(refreshChats, 15000);
   // The map (pipe/map.js): what each session is about, kept fresh in the background. One short Claude call at a time, only when something moved.
-  // It waits its turn while the brain is working something out, and the brain waits for it (think, above).
-  const refreshMap = () => { if (mapJob || thinking || boss?.busy()) return; mapJob = map.refresh().then(n => n && dbg('map', JSON.stringify({ about: n }))).catch(e => fail('map', e.message)).finally(() => { mapJob = null; }); };
+  // It waits its turn while you talk or the brain is working something out. The brain never waits for it: what you say goes first.
+  const refreshMap = () => { if (mapJob || listening || thinking || boss?.busy()) return; mapJob = map.refresh().then(n => n && dbg('map', JSON.stringify({ about: n }))).catch(e => fail('map', e.message)).finally(() => { mapJob = null; }); };
   setTimeout(refreshMap, 20000); setInterval(refreshMap, 3 * 60000);
   chatgpt.sweep();
   onboard = onboarding.attach({ settings, saveSettings, sessions, mailbox, elsewhere, brain, team, rank, keys, watchOption, refreshChats, showDropdown, sendTo, forward, askChat, whoList, startNew: (message) => sendTo({ ...NEW, name: titleFrom(message) }, message) });
