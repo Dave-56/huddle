@@ -1,7 +1,7 @@
 // Packaging for Huddle.app + .dmg. Run through `sh build/release.sh` (it stages the pipe, the helpers and the icon first).
 //
 // Signing is switched by environment variables, so the same config makes both builds:
-//   nothing set                → ad-hoc signed, not notarized (Gatekeeper warns on other Macs; see INSTALL.md)
+//   nothing set                → ad-hoc signed, not notarized (Gatekeeper warns on other Macs; see RELEASING.md)
 //   HUDDLE_SIGN=1              → Developer ID signing with the certificate in the keychain (or CSC_LINK + CSC_KEY_PASSWORD,
 //                                or CSC_NAME to pick one), hardened runtime, helpers signed too
 //   + Apple credentials        → notarized and stapled as well (see README "Building a release" for the three ways)
