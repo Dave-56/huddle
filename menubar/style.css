@@ -89,3 +89,11 @@ hr.turn{border:0;height:1px;background:var(--line);margin:16px 0}
 @media(max-width:340px){.hint,.r .t{display:none}}
 .icon{width:26px;height:26px;border:0;border-radius:50%;background:none;color:var(--gray);display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .icon:hover{background:var(--stone);color:var(--ink)}
+.voice.stop{margin:0 0 6px;padding:0 0 8px;border-bottom:1px solid var(--line)}
+.voice.stop .older{color:var(--ink)}
+.vacts{display:flex;flex-wrap:wrap;gap:6px;padding:6px 8px 2px;align-items:center}
+.vbtn{border:1px solid var(--line);background:none;color:var(--ink);font:inherit;font-size:12px;font-weight:600;padding:5px 10px;border-radius:999px;cursor:pointer}
+.vbtn:hover{background:var(--hover)}
+.vlink{border:0;background:none;color:var(--gray);font:inherit;font-size:12px;padding:5px 4px;cursor:pointer;text-decoration:underline}
+.vnote{padding:4px 8px 0;color:var(--gray);font-size:12px}
+

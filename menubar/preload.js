@@ -12,6 +12,10 @@ contextBridge.exposeInMainWorld('huddle', {
   resetPosition: () => ipcRenderer.invoke('reset-position'),
   hide: () => ipcRenderer.invoke('hide'),
   setup: () => ipcRenderer.invoke('onboard-left'),
+  voice: () => ipcRenderer.invoke('voice'),
+  voiceKey: () => ipcRenderer.invoke('voice-key'),
+  voiceGetKey: () => ipcRenderer.invoke('voice-get-key'),
+  voiceUpgrade: () => ipcRenderer.invoke('voice-upgrade'),
   openSetup: () => ipcRenderer.invoke('onboard-open'),
   on: (ch, fn) => ipcRenderer.on(ch, (_e, arg) => fn(arg)),
 });

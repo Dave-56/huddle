@@ -18,7 +18,7 @@ A small mascot appears in the menu bar (no Dock icon). Click it to see the list;
 2. Talk: "ask api how the wake-up test went". The target appears as you speak (→ api).
 3. Stop talking. About 1.3 s of silence ends it. No Enter, no Send.
 4. It sends after a 1.6 s beat (a blue bar fills). Click the wave or say "cancel" to stop it.
-5. The answer arrives as a notification **and is read aloud** (Gemini's voice when a key is saved, see below; else the Mac's built-in voice. Turn it off: right-click the menu bar icon). Click the notification to open the full answer.
+5. The answer arrives as a notification **and is read aloud** (in Gemini's voice, see below. Turn it off: right-click the menu bar icon). Click the notification to open the full answer.
 6. Reply by just talking again: with no name, it goes to whoever answered last (within 10 min). "Send that to website" forwards the last answer.
 
 ### Faster understanding: streaming to Gemini (on when a Gemini key is saved)
@@ -155,7 +155,6 @@ Test: `follow-test.js` (the real app, a made-up mic, speaker and brain; it never
 While Huddle speaks, just start talking. It stops and listens; when you stop, your words go to the brain like anything you say. No key. Holding ⌥ still cuts it off too.
 
 - How: while Gemini reads a line, the mic is open and its sound goes to that same connection (`pipe/live.js` speak). Gemini says when you start talking (about 0.3 s in, measured with a spoken clip) and hands over your words when you stop.
-- Needs Gemini as the voice. With the Mac's own voice there is no cutting in.
 - **On speakers the mic can hear Huddle itself.** Huddle notices (the "words" are the start of its own line), says the line again, and leaves cutting in off until it is restarted. `~/Huddle/huddle.log` then has `cut in off`. With headphones this does not happen.
 - Off: `"cutIn": "off"` in `~/Huddle/menubar.json`.
 - `~/Huddle/huddle.log`: `cut in`, `cut in heard` (ms, characters), `cut in dropped`.
@@ -193,7 +192,8 @@ With a Gemini key saved, Gemini Live is Huddle's ears: it hears you as you speak
 With a Gemini key saved, one service does both ends: Gemini hears you and Gemini says Huddle's answers. The brain decides everything in between. There is no other voice service in Huddle (ElevenLabs was removed 12-23).
 
 - Each line Huddle speaks is sent to Gemini as text to read exactly as written. Its sound plays as it arrives, through a window that is never shown (`speaker.html`).
-- If Gemini cannot say a line (no key, offline, out of quota) the Mac's own voice says it. If Gemini cannot hear, the Mac's own hearing is used. Neither needs a service.
+- Huddle never speaks in the Mac's built-in voice. No voice to be had (Huddle's own voice used up for the month and no key of your own, or Gemini out of reach) → it does not listen or speak, says so on screen, and the Voice line in the list shows what to do.
+- With no Gemini key of your own, Huddle uses its own voice: short-lived single-use passes from the voice service (`pipe/cloud.js` on this Mac, `cloud/server.js` for the service). A pass is fetched ahead while you are talking, so ⌥ does not wait for one. `HUDDLE_VOICE_URL` points at another service; empty switches it off.
 - Hearing and voice share one Gemini quota.
 - `~/Huddle/huddle.log` has `speech started` with the wait in ms and which voice said it.
 - Checked with real calls 12-23: each line is sent marked as text to read; it was said word for word 15 of 15 times (a bare line was reworded 1 of 8). First sound 0.7 to 1.0 s after Huddle asks, which includes opening the line.

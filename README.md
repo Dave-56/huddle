@@ -24,6 +24,8 @@ Early software, built and used on one Mac so far. macOS only.
 
 You need: a Mac, [Node.js](https://nodejs.org) 22 or newer, Xcode's command line tools (`xcode-select --install`), and [Claude Code](https://claude.com/claude-code) signed in.
 
+Your sessions can be Claude Code, Codex or Grok in any mix. Huddle's own brain runs on Claude, so the Claude sign-in is needed either way.
+
 ```sh
 git clone https://github.com/Dave-56/huddle.git && cd huddle
 
@@ -39,20 +41,21 @@ npm start
 
 The first launch walks you through set-up, including the macOS permissions. Codex and Grok sessions: see `pipe/README.md`.
 
-## Add a Gemini key (for the real voice)
+## Voice
 
-Huddle hears you and speaks through Google's Gemini Live. Without a key it still works, but it understands you more slowly and answers in the Mac's built-in voice.
+Huddle hears you and speaks through Google's Gemini Live. It works as soon as you start it: no key, no sign-up.
 
-1. Make a key at https://aistudio.google.com/apikey.
-2. Run this and paste the key when asked:
+| | Price | Voice a month |
+| --- | --- | --- |
+| Huddle's voice, free | $0 | 20 minutes |
+| Huddle's voice, Plus | $12 a month | 120 minutes |
+| Your own Gemini key | $0 to Huddle | no limit; you pay Google |
 
-```sh
-cd menubar && npm run key
-```
+Every plan has every feature. When the month's voice is used up, Huddle stops and says so; the Huddle menu then shows **Upgrade** and **Use the key I copied**. Huddle never falls back to a robotic voice.
 
-3. Quit Huddle and start it again.
+**Your own key:** make one at https://aistudio.google.com/apikey, copy it, click the Huddle icon → the Voice line → **Use the key I copied**. Huddle checks it with Google and puts it in your Mac's Keychain (as `gemini-api-key`), never in a file. Or from Terminal: `cd menubar && npm run key` (`-- --check` tells you whether one is saved, `-- --remove` deletes it).
 
-The key is not shown as you paste it. It goes only into your Mac's Keychain (as `gemini-api-key`), never into a file. `npm run key -- --check` tells you whether a key is saved and whether Google accepts it; `npm run key -- --remove` deletes it.
+**How Huddle's own voice works:** your Mac asks Huddle's voice service (`cloud/`) for a short-lived, single-use pass, then talks to Google directly with it. Nothing you say and nothing Huddle says passes through the service. It learns one thing: that this install, known only by a random code, used a pass for so many seconds.
 
 ## Using it
 
@@ -102,7 +105,8 @@ Codex sessions (the desktop app and the `codex` CLI) and Grok sessions (the `gro
 
 - **Messages between sessions** stay on this Mac, in `~/Huddle`.
 - **Working out what you meant** goes through Claude, with your own Claude Code sign-in.
-- **With a Gemini key saved:** the sound of each thing you say goes to Google, with the list Huddle uses to pick a session (session names, what each was last asked and last said, open chats, project folder names). So do the lines Huddle reads aloud. No key, or `"live": "off"` in `~/Huddle/menubar.json`: nothing goes to Google, and speech is turned into text on this Mac.
+- **What you say and what Huddle says aloud** go to Google (Gemini Live), with the names Huddle listens for (your session and chat names). That is so with your own key and with Huddle's own voice alike; either way it goes straight from your Mac to Google.
+- **With Huddle's own voice** (no key of your own), Huddle's voice service also gets a random code for this install (`~/Huddle/install.json`) and how many seconds of voice each pass was used. No name, no mail, no sound, no text.
 - **The first-run questions** ("what do you use AI for?") are saved on this Mac and sent nowhere unless you set an address for them yourself.
 
 ## Permissions

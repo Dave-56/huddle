@@ -88,4 +88,13 @@ async function main(argv) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
-module.exports = { main, check, saved, NAME };
+// Save a key the app hands over (copied by the user): checked with Google first. → { ok, why }
+async function use(text) {
+  const key = String(text || '').trim();
+  if (key.length < 20 || key.length > 200 || /\s/.test(key)) return { ok: false, why: 'What you copied does not look like a Gemini key. Copy the key, then try again.' };
+  const seen = await check(key);
+  if (seen === 'refused') return { ok: false, why: 'Google refused that key. Copy it again from Google AI Studio.' };
+  if (!store(key)) return { ok: false, why: 'The key could not be saved in your Keychain.' };
+  return { ok: true, why: seen === 'ok' ? '' : 'Saved. Google could not be reached to check it.' };
+}
+module.exports = { main, check, saved, use, NAME, WHERE };

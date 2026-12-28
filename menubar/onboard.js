@@ -137,7 +137,7 @@ function s5() {
   const all = ['mic', 'speech', 'keys'].every(k => v[k] === 'granted');
   frame({ h1: 'Just say the word.', lead: 'Hold ⌥ and tell Huddle what you need.',
     body: rows + (v.note ? `<div class="note bad"><b>Huddle couldn’t check the microphone</b>${esc(v.note)}</div>` : '')
-      + lock(v.gemini ? 'macOS asks once for each. Because a Gemini key is set up, what you say is also sent to Google to be heard better, and Gemini speaks Huddle\'s answers.' : 'macOS asks once for each. Your voice never leaves this Mac.'),
+      + lock(v.gemini ? 'macOS asks once for each. What you say goes to Google to be heard, and Google\'s Gemini speaks Huddle\'s answers. It goes straight from this Mac to Google.' : 'macOS asks once for each. Your voice never leaves this Mac.'),
     foot: `${all ? '<span></span>' : '<button class="link" id="skip" type="button">Use text instead</button>'}<button class="cta" id="next" type="button"${busy ? ' disabled' : ''}>${all ? 'Continue' : 'Enable voice'}</button>` });
   const ask = async (which) => {
     S.voice = { ...v, ...(which === 'keys' ? { keys: 'checking' } : { mic: 'checking', speech: 'checking' }) }; s5();
