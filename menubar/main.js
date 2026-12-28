@@ -1198,7 +1198,9 @@ app.whenReady().then(() => {
   if (process.env.HUDDLE_DEV) require(path.resolve(process.env.HUDDLE_DEV))({ act, talk: startVoice, voice, bubble, win, mailbox, clipboard, decision: () => decision, showDropdown, brainIs: (b) => { boss = b; }, goals, optIs: (down) => { optDown = down; } }); // dev only: drive the app from a script (menubar/paste-test.js, decide-test.js)
   // A Claude.ai / Dot answer Huddle was waiting on when it quit can't be picked up again: don't leave it "Working" forever.
   for (const m of mailbox.all()) if (m.chatJob && m.status === 'waking') mailbox.update(m.id, { status: 'failed', error: `Huddle restarted while ${m.to.name} was answering. Check the chat.` });
-  setInterval(() => { announce(); tickDecide(); tickWork(); tickGoals(); runChatGPT(); pushPills(); if (win.isVisible()) win.webContents.send('tick'); }, 1500);
+  // The heartbeat. On quit the windows are destroyed a moment before the app goes: a tick in that gap must not touch them.
+  const beat = setInterval(() => { if (win.isDestroyed()) return; announce(); tickDecide(); tickWork(); tickGoals(); runChatGPT(); pushPills(); if (win.isVisible()) win.webContents.send('tick'); }, 1500);
+  app.on('will-quit', () => clearInterval(beat));
 });
 // A Claude Code session asked ChatGPT (huddle_chatgpt): run it here, where Huddle has the Automation grant for Comet.
 const chatgpt = require('../pipe/chatgpt');
