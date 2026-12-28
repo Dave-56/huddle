@@ -56,7 +56,7 @@ The key is not shown as you paste it. It goes only into your Mac's Keychain (as 
 
 ## Install the app (no Terminal)
 
-Download the `.dmg`, drag Huddle to Applications, open it. Huddle connects itself to Claude Code on first launch. Steps, the Gatekeeper warning and every permission prompt: [INSTALL.md](INSTALL.md).
+Build the `.dmg` with `sh menubar/build/release.sh` (a download will be on the [Releases page](https://github.com/Dave-56/huddle/releases) once one is published), drag Huddle to Applications, open it. Huddle connects itself to Claude Code on first launch. Steps, the Gatekeeper warning and every permission prompt: [INSTALL.md](INSTALL.md).
 
 ## Building a release
 
