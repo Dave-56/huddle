@@ -310,6 +310,56 @@ const last = (sdk) => sdk.seen.got[sdk.seen.got.length - 1];
     ok('it is told how the hand works: reads at once, the rest through the "run" move after a yes, never "done"', /HANDS\. You have one hand on the Mac itself/.test(chief.SYSTEM) && /\{"action": "run", "hand": "H2", "confident": true\}/.test(chief.SYSTEM) && /Never say it was done/.test(chief.SYSTEM));
     cH.close(); require('node:fs').rmSync(dir, { recursive: true, force: true });
   }
+  // 14. errands (pipe/errands.js): an instruction passed to a session is followed until the outcome is true
+  {
+    const errands = require('./errands'), runs = [], saved = [], out = []; let prState = '{"state":"MERGED"}';
+    const hand = { judge: require('./hand').judge, run: async (command, o) => { runs.push([command, o.cwd]); return { code: 0, out: prState, timedOut: false }; } };
+    const dir = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'huddle-chief-errand-'));
+    const billing = { ...tempo, name: 'billing', state: 'asleep', needs: null, cwd: dir };
+    let tools = null;
+    const sdkE = { ...fake(async (text) => {
+      if (/merge its pull request"$/.test(text)) return '{"action": "ask", "to": "S1", "message": "Merge your pull request.", "errand": true, "confident": true}';
+      if (/what port/.test(text)) return '{"action": "ask", "to": "S1", "message": "What port do you use?", "confident": true}';
+      if (/start one to fix/.test(text)) return '{"action": "new", "message": "fix the timer", "errand": "true", "confident": true}';
+      if (/how are you/.test(text)) return '{"action": "chat", "reply": "Fine.", "errand": true, "outcome": "done", "confident": true}';
+      if (/NOBODY SPOKE[^]*An errand you own/.test(text)) {
+        if (/has since ended another turn[^]*lunch/.test(text)) return '{"action": "none", "outcome": "working"}';
+        if (/has answered: "On it/.test(text)) return '{"action": "chat", "reply": "Billing has started on it. Nothing is merged yet.", "outcome": "working"}';
+        const saw = await tools.run_command({ command: 'gh pr view 26 --json state', where: 'S1' }); out.push(saw);
+        out.push(await tools.run_command({ command: 'gh pr merge 26 --squash', where: 'S1', ask: 'Merge pull request 26 myself?' }));
+        if (/send it again/.test(text)) return '{"action": "ask", "to": "S1", "message": "Try again.", "errand": true, "confident": true}';
+        return /MERGED/.test(saw) ? '{"action": "chat", "reply": "Merged: pull request 26 is in main.", "outcome": "done"}'
+          : '{"action": "chat", "reply": "It could not merge: the branch is behind main. I can merge it myself if you say so.", "outcome": "not done"}'; }
+      return '{"action": "chat", "reply": "ok", "confident": true}';
+    }) };
+    const q0 = sdkE.query; sdkE.query = (a) => { tools = Object.fromEntries(a.options.mcpServers.brain.tools.map(t => [t.name, (x) => t.handler(x).then(r => r.content[0].text)])); return q0(a); };
+    const cE = chief.start({ sdk: sdkE, read: () => null, hand, thread: { load: () => [], save: (l) => saved.push(l) } });
+    let p = await cE.understand('tell billing to merge its pull request', [billing, landing], {}, folders);
+    ok('an instruction for a session comes back as the usual "ask", marked as an errand', p.action === 'ask' && p.to === billing && p.message === 'Merge your pull request.' && p.errand === true, p);
+    ok('a new agent would be told that errand is its own', /you returned "ask" to "billing": "Merge your pull request\." \(an errand: yours until the outcome is true\)/.test(saved[saved.length - 1].slice(-1)[0].did), saved[saved.length - 1]);
+    p = await cE.understand('ask billing what port it uses', [billing, landing], {}, folders);
+    ok('a plain question to a session is not an errand', p.action === 'ask' && p.errand === false && !/errand/.test(saved[saved.length - 1].slice(-1)[0].did), p);
+    p = await cE.understand('start one to fix the timer', [billing, landing], {}, folders);
+    ok('a new session given a job can be an errand too', p.action === 'new' && p.errand === true);
+    p = await cE.understand('how are you', [billing, landing], {}, folders);
+    ok('no other move can be an errand, and "outcome" is read as written', p.action === 'chat' && p.errand === false && p.outcome === 'done');
+    const m = { id: 'm1', text: 'Merge your pull request.', to: { id: 'id-tempo', name: 'billing' }, errand: errands.start('tell billing to merge its pull request') };
+    const wake = (ev) => cE.happened(errands.lines(m, ev), [billing, landing], {}, folders);
+    p = await wake({ kind: 'answer', text: 'Done, I merged it.' });
+    ok('woken with the session\'s answer: it is given the user\'s words, what was sent and what the session said', /NOBODY SPOKE[^]*An errand you own\. The user said: "tell billing to merge its pull request"\. Huddle sent session "billing" this: "Merge your pull request\."\n- "billing" has answered: "Done, I merged it\."\n- Nobody has told the user how the errand went\. An answer is not the outcome/.test(last(sdkE)), last(sdkE));
+    ok('it looks for itself with a read in the session\'s folder, and says what it saw: done', runs.length === 1 && runs[0][0] === 'gh pr view 26 --json state' && runs[0][1] === dir && p.action === 'chat' && p.reply === 'Merged: pull request 26 is in main.' && p.outcome === 'done' && p.ran.length === 1, p);
+    ok('woken about an errand, a command that needs a yes is not run, only saved', runs.length === 1 && /^NOT run: "gh pr merge" is not known to only read/.test(out[1]), out[1]);
+    prState = '{"state":"OPEN"}'; runs.length = 0; p = await wake({ kind: 'answer', text: 'I can\'t merge: the branch is behind main.' });
+    ok('the session could not: not done, why, and what it would do next (in words only)', p.action === 'chat' && /^It could not merge: the branch is behind main\. I can merge it myself if you say so\.$/.test(p.reply) && p.outcome === '' && runs.length === 1, p);
+    p = await wake({ kind: 'answer', text: 'On it.' });
+    ok('"on it" is not done: it says so and keeps the errand ("working")', p.action === 'chat' && p.outcome === 'working' && /Nothing is merged yet/.test(p.reply), p);
+    p = await wake({ kind: 'turn', text: 'Back from lunch.', heard: true });
+    ok('a later turn is put to it as one, with whether the user already heard it; nothing to say is "none"', /"billing" has since ended another turn\. It said: "Back from lunch\." \(The user sent it something else themselves and Huddle already read this answer to them/.test(last(sdkE)) && p.action === 'none' && p.outcome === 'working', last(sdkE));
+    runs.length = 0; p = await wake({ kind: 'answer', text: 'It failed (send it again).' });
+    ok('a move it returns when woken is only a plan: nothing ran but the read, and the caller drops it', p.action === 'ask' && runs.length === 1 && runs[0][0] === 'gh pr view 26 --json state', { action: p.action, runs });
+    ok('it is told what an errand is, how it is woken, what to reply, and that woken it only speaks', /ERRANDS\. When the user has you tell a session to DO something/.test(chief.SYSTEM) && /"errand": true/.test(chief.SYSTEM) && /A plain question to a session[^\n]*is not an errand/.test(chief.SYSTEM) && /An answer is not the outcome/.test(chief.SYSTEM) && /"done": you saw/.test(chief.SYSTEM) && /"not done":/.test(chief.SYSTEM) && /"working":/.test(chief.SYSTEM) && /Woken like this you only SPEAK/.test(chief.SYSTEM));
+    cE.close(); require('node:fs').rmSync(dir, { recursive: true, force: true });
+  }
   require('node:fs').rmSync(HOME, { recursive: true, force: true });
 
   console.log(`\n${n} checks passed`);

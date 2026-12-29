@@ -25,6 +25,7 @@ const answer = require('../pipe/answer');
 const cleanup = require('../pipe/cleanup');
 const closed = require('./closed');
 const goals = require('../pipe/goals');
+const errands = require('../pipe/errands');
 const live = require('../pipe/live');
 const cloud = require('../pipe/cloud');
 const geminiKey = require('../pipe/key');
@@ -56,7 +57,7 @@ const fail = (what, why) => console.log(`${clock()}  ${RED[0]}${what} FAILED: ${
 const saveSettings = () => fs.writeFileSync(SETTINGS, JSON.stringify(settings, null, 2));
 let tray, win, bubble, onboard;
 let last = null;           // { id, name, at, reply } — who answered most recently (reply target)
-const announced = new Set(mailbox.all().filter(m => m.status === 'answered').map(m => m.id)); // don't re-announce old answers
+const announced = new Set(mailbox.all().filter(m => ['answered', 'failed'].includes(m.status)).map(m => m.id)); // don't re-announce old answers, or old sends that failed
 
 function trayImage() {
   const img = nativeImage.createFromBuffer(mascotPNG(36), { scaleFactor: 2 });
@@ -153,8 +154,9 @@ ipcMain.handle('bubble-size', (_e, h) => {
 // New answers to things asked from the menu bar: answer card + notification + read aloud.
 function announce() {
   for (const m of mailbox.all()) {
-    if (m.status !== 'answered' || announced.has(m.id)) continue;
+    if (!['answered', 'failed'].includes(m.status) || announced.has(m.id)) continue;
     announced.add(m.id);
+    if (m.status === 'failed') { sayFailed(m); continue; }
     if (m.team) continue; // one member's part of a group room: the room announces once, combined
     // A session's ChatGPT ask landed: say so once (force only here, never on progress ticks). Before `last`/`heard`,
     // so it never becomes the target of your next voice message or of "more": the session has the answer.
@@ -174,6 +176,7 @@ function announce() {
     if (m.link) clipboard.writeText(m.link); // the job's link: ready to paste
     if (m.jobDone) { holdUntil = Date.now() + 9000; showWork({ color: GREEN, status: 'Done', tag: m.to.name, text: m.link || '', hint: m.link ? 'Link copied' : '', still: true }); hideBubble(9000); }
     if (!m.decide && reportsItself(m)) { if (settings.speak) mailbox.update(m.id, { heard: true }); continue; } // part of a goal: the brain says what it means for the goal (tickGoals), so it is not read out here as well
+    if (!m.decide && following(m)) continue; // an errand: answered is not done. The brain checks the outcome and says what it saw (tickErrands), so it is not read out here as well
     const who = m.room ? m.to.name : speaker(m.to);
     const n = new Notification({ title: isChat(m.to) ? `${who} answered in “${nameOf(m.to)}”` : `${who} answered`, body: m.reply.replace(/\s+/g, ' ').slice(0, 220), silent: settings.speak });
     n.on('click', () => { mailbox.update(m.id, { seen: true }); showDropdown(m.id); });
@@ -183,6 +186,15 @@ function announce() {
     if (settings.speak) { talking = true; working = null; showWork({ color: WHITE, status: 'Speaking', tag: who, strength: 0.6, force: true }); say(`${who} ${m.room ? 'say' : 'says'}: ${m.say || m.reply}`, { done: () => { talking = false; hideBubble(200); } }); }
   }
   updateGlance();
+}
+// A message of yours that could not be handed to a session was only shown (the row says "Didn't send"). It is said too, once.
+// Only a reason written as a plain sentence is said with it. A goal's task that failed is reported by the brain (tickGoals).
+function sayFailed(m) {
+  if (m.from.name !== ME.name || m.team || m.room || m.forward || m.chatgpt || m.chatJob || m.goal || isChat(m.to) || reportsItself(m)) return;
+  const who = short1(m.to.name), why = String(m.error || '').replace(/\s+/g, ' ').trim();
+  hear(`Huddle could not get the user's message "${String(m.text).replace(/\s+/g, ' ').slice(0, 160)}" to "${m.to.name}": ${why.slice(0, 200) || 'no reason given'}. Huddle told the user so.`);
+  tell(`told you: could not reach ${m.to.name}`);
+  toSay.push(`I could not get your message to ${who}.${/^[A-Z][^{}<>=_\\/]*[.!]$/.test(why) && !/exited|\bcode \d/i.test(why) ? ' ' + why : ''}`);
 }
 
 // ---- the glance: a few words beside the tray face. "2 need you" (amber), else "3 working", else just the face. ----
@@ -979,15 +991,61 @@ async function wakeBrain(g, events) {
 const plainReport = (events) => events.map(e => e.line.replace(/^G\d+ group \d+ /, '').replace(/ \(session "[^"]*"\)/, '')).join(' ').slice(0, 700);
 const SAY_MAX = 5; // reports kept for a quiet moment; older ones are dropped (the record has them)
 // Say the next report when nothing else is going on. Huddle started this, not you, so the mic does not open after it.
-function sayNext() {
-  if (!toSay.length || !quiet()) return;
-  const text = toSay.shift();
+function sayNext() { if (toSay.length && quiet()) speakUp(toSay.shift()); }
+function speakUp(text) {
   if (!process.env.HUDDLE_DEV) new Notification({ title: 'Huddle', body: text.slice(0, 220), silent: settings.speak }).show();
   const read = Math.max(6000, text.length * 70);
   holdUntil = Date.now() + (settings.speak ? 1500 : read);
   showWork({ color: WHITE, status: 'Huddle', tag: '', text: settings.speak ? '' : text, hint: 'Hold ⌥ to reply', strength: 0.6, force: true });
   if (!settings.speak) return hideBubble(read);
   talking = true; say(text, { max: 900, done: () => { talking = false; hideBubble(2500); } });
+}
+
+// ---- errands: you told Huddle to have a session DO something (pipe/errands.js). Its answer is not the end of it:
+// Huddle wakes the brain with your words and what the session said, the brain looks for itself whether what you wanted is
+// true, and you hear that instead of the answer read out. While the brain says the session is still at it, a later turn
+// of that session wakes it again. The errand is one field on the message's own mailbox record, so it outlives a restart. ----
+const following = (m) => m.errand?.state === 'open' && !m.room && !isChat(m.to);
+let errandAt = 0;
+function tickErrands() {
+  if (goalBusy || Date.now() - errandAt < GOAL_TICK) return;
+  errandAt = Date.now();
+  const mail = mailbox.all(); let list = null;
+  const world = { mail, list: () => list || (list = sessions.list({ all: true })) };
+  for (const m of mail) {
+    if (!m.errand) continue;
+    let e = null; try { e = errands.check(m, world); } catch (err) { fail('errand check', err.message); }
+    if (!e) continue;
+    if (e.close) { dbg('errand', JSON.stringify({ id: m.id, closed: e.close })); mailbox.update(m.id, { errand: errands.close(m.errand, e.close) }); continue; }
+    if (!quiet()) return; // said, or looked into, when nothing else is going on
+    if (e.say) { mailbox.update(m.id, { errand: errands.spoken(m.errand) }); return speakUp(e.say); } // off the record as it is said: never twice
+    return void wakeErrand(m, e);
+  }
+}
+// The brain is woken with what happened and returns what you hear. Only its words are used: a move it returns instead is
+// dropped, so no message goes out and no command runs from here. "Done" counts only when it looked for itself (a read).
+// No brain, an error, too slow, or no words about an answer you have not heard: the session's answer is read out, as before.
+async function wakeErrand(m, e) {
+  goalBusy = true;
+  const t0 = Date.now(), ms = checkMs() * 2, raw = e.heard ? '' : `${speaker(m.to)} says: ${e.text}`; let line = raw, state = 'told', timer = null;
+  try {
+    if (!brainOn()) throw new Error('the old step is in use');
+    const who = whoList(), places = projects.list(sessions.list({ all: true })).slice(0, 40);
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error('the check took too long')), ms); });
+    const p = await Promise.race([theBoss().happened(errands.lines(m, e), who, {}, places, { timeout: ms }), late]);
+    const reply = p.action === 'chat' ? String(p.reply || '').trim() : '', looked = !!(p.ran?.length || p.opened?.length);
+    if (reply && (p.outcome !== 'done' || looked)) { line = reply; state = p.outcome === 'done' ? 'done' : p.outcome === 'working' ? 'open' : 'told'; }
+    else if (p.action === 'none' && e.kind === 'turn') { line = ''; state = 'open'; } // a later turn that changes nothing for the errand is not said
+    else if (p.action === 'none' && p.outcome === 'working') state = 'open';
+    brainLog({ woke: 'errand', to: m.to.name, event: e.kind, action: p.action, outcome: p.outcome || undefined, reply: reply || undefined, readOut: line === raw || undefined, ran: p.ran?.length ? p.ran : undefined, opened: p.opened, ms: p.ms });
+  } catch (err) {
+    brainLog({ woke: 'errand', to: m.to.name, event: e.kind, failed: err.message, ms: Date.now() - t0 });
+  } finally { clearTimeout(timer); }
+  if (line === raw && raw) hear(`"${m.to.name}" answered the errand "${m.errand.said.slice(0, 160)}" and Huddle read its answer to the user. Nobody checked whether it is done.`);
+  // Not done, in the brain's own words: its row stays under NEEDS YOU until you open it. Anything else you have now heard.
+  try { mailbox.update(m.id, { errand: errands.told(mailbox.get(m.id)?.errand || m.errand, e.sig, state, line), ...(e.kind === 'answer' && { heard: !(state === 'told' && line !== raw) }) }); } catch (err) { fail('errand told', err.message); }
+  goalBusy = false; errandAt = 0;
+  tickErrands();
 }
 
 // Everyone Huddle could involve, numbered for Claude: sessions (with what they last said) + open ChatGPT chats.
@@ -1023,7 +1081,7 @@ const hear = (line) => { if (boss) boss.note(line); }; // something the brain di
 // One line per thing you said, kept in ~/Huddle/brain.log (on this Mac only): what you said, what the brain made of it,
 // which sessions it opened and how long it took. It is how a voice test is checked afterwards.
 const brainLog = (o) => { dbg('chief', JSON.stringify(o)); if (!o.woke) lap.mark('brain');
-  const about = o.woke === 'hand' ? 'check after a command' : `report on goal ${o.woke}`;
+  const about = o.woke === 'hand' ? 'check after a command' : o.woke === 'errand' ? `check on what ${o.to} was told to do` : `report on goal ${o.woke}`;
   if (o.failed) fail(o.woke ? `brain (${about})` : 'brain', /SDK is not installed/.test(o.failed) ? 'its package is not installed → run: npm ci   (in the pipe folder), then restart Huddle. The backup step answers until then.' : o.failed);
   else if (o.woke) tell(`brain: ${about}${o.opened?.length ? ` · read ${o.opened.join(', ')}` : ''} · ${secs(o.ms)}`); try { fs.appendFileSync(path.join(os.homedir(), 'Huddle', 'brain.log'), JSON.stringify({ at: new Date().toISOString(), ...o }) + '\n'); } catch {} };
 const theBoss = () => (boss = boss || chief.start({ log: (m) => dbg('chief', m), onRead: (w) => { if (thinking) toBubble({ t: 'state', status: w.kind === 'command' ? 'Checking on your Mac…' : w.kind === 'history' && w.name === 'your ChatGPT chats' ? 'Searching your ChatGPT chats…' : `Looking into ${fname(w.name)}…`, mode: 'live', hint: '' }); } }));
@@ -1145,10 +1203,10 @@ async function act(said, ready = null) { // ready = the plan, when the streaming
       sendTo(p.to, p.message); toBubble({ t: 'state', status: `Sent. ${fname(p.to.name)} is on it.`, mode: 'ok', hint: '' }); hideBubble(900);
     });
   }
-  if (p.action === 'ask' && p.to) return isChat(p.to) ? typeIntoChat(p.to, p.message) : countdownSend(p.to, p.message, { delay: 0 }); // one session, your own words: it goes at once
+  if (p.action === 'ask' && p.to) return isChat(p.to) ? typeIntoChat(p.to, p.message) : countdownSend(p.to, p.message, { delay: 0, errand: p.errand && said }); // one session, your own words: it goes at once. An instruction with an outcome is followed until it is true (tickErrands)
   if (p.action === 'new') { // a brand-new session: Codex or Claude Code, in the project you named (else your home folder)
     const tool = p.tool === 'codex' ? 'Codex' : 'Claude Code', where = p.folder ? ` in ${p.folder.name}` : '';
-    return countdownSend(newSession(p.message, p.tool, p.folder), p.message, { going: `Starting ${tool}${where}…`, gone: `Started${where}. ${tool} is on it.` });
+    return countdownSend(newSession(p.message, p.tool, p.folder), p.message, { going: `Starting ${tool}${where}…`, gone: `Started${where}. ${tool} is on it.`, errand: p.errand && said });
   }
   toBubble({ t: 'state', status: "Who's that for?", mode: 'err', hint: `Heard "${said}". Hold ⌥ and say a name.` }); hideBubble(3500);
 }
@@ -1292,16 +1350,17 @@ ${t.text}
 `);
   return file;
 }
-function countdownSend(target, message, { going = `Sending to ${fname(target.name)}…`, gone = `Sent. ${fname(target.name)} is on it.`, delay = 1600 } = {}) {
+function countdownSend(target, message, { going = `Sending to ${fname(target.name)}…`, gone = `Sent. ${fname(target.name)} is on it.`, delay = 1600, errand = '' } = {}) {
+  const go = () => { const m = sendTo(target, message); if (errand && m?.id) mailbox.update(m.id, { errand: errands.start(errand) }); }; // the record remembers your words: its answer is checked, not just read out
   const DELAY = delay;
   if (!call.active) toBubble({ t: 'target', name: target.name });
   const answers = !!(target.id && canAnswer(sessions.waiting().get(target.id))); // it goes as the answer to its question: answerSession says "sent" once it really has
   const done = (ms) => { if (!answers) sentLine(fname(target.name), () => { toBubble({ t: 'state', status: gone, mode: 'ok', hint: '' }); hideBubble(ms); }); };
-  if (!DELAY) { sendTo(target, message); return done(1500); }
+  if (!DELAY) { go(); return done(1500); }
   toBubble({ t: 'state', status: going, mode: 'send', countdown: DELAY, hint: '' });
   pendingSend = setTimeout(() => {
     pendingSend = null;
-    sendTo(target, message);
+    go();
     done(700);
   }, DELAY);
 }
@@ -1571,7 +1630,7 @@ app.whenReady().then(() => {
   // A Claude.ai / Dot answer Huddle was waiting on when it quit can't be picked up again: don't leave it "Working" forever.
   for (const m of mailbox.all()) if (m.chatJob && m.status === 'waking') mailbox.update(m.id, { status: 'failed', error: `Huddle restarted while ${m.to.name} was answering. Check the chat.` });
   // The heartbeat. On quit the windows are destroyed a moment before the app goes: a tick in that gap must not touch them.
-  const beat = setInterval(() => { if (win.isDestroyed()) return; announce(); tickDecide(); tickAfter(); tickWork(); tickGoals(); runChatGPT(); if (win.isVisible()) win.webContents.send('tick'); }, 1500);
+  const beat = setInterval(() => { if (win.isDestroyed()) return; announce(); tickDecide(); tickAfter(); tickWork(); tickGoals(); tickErrands(); runChatGPT(); if (win.isVisible()) win.webContents.send('tick'); }, 1500);
   app.on('will-quit', () => clearInterval(beat));
 });
 // A Claude Code session asked ChatGPT (huddle_chatgpt): run it here, where Huddle has the Automation grant for Comet.

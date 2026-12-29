@@ -11,6 +11,8 @@
 // It is also woken with nobody speaking (happened): when something happens in a goal it looks after, it reads, writes the
 // record, and returns what the user should hear, or nothing. The same wake is used after a command the user said yes to has
 // run: it checks the real outcome with a read and returns the one sentence the user hears (done = the outcome is true).
+// And when a session answers an instruction the user had Huddle pass on (an errand, pipe/errands.js): it looks whether what
+// the user wanted is true and returns what they hear, with "outcome": done, not done or working.
 // What it holds: the list of sessions and chats (in full once, after that only the rows that changed) and what it read.
 // What outlives it (a restart, an error, the time limit): the open goals, and the last few things you and it said
 // (~/Huddle/thread.json). A new agent is given both with the first thing you say. It is still never listed as a session.
@@ -67,6 +69,15 @@ HANDS. You have one hand on the Mac itself: the run_command tool runs ONE shell 
 - DONE MEANS THE OUTCOME IS TRUE, not that a command ended well or that a session said so. When a command the user said yes to has ended well, Huddle wakes you: a "NOBODY SPOKE." message with what ran and how it ended. Nobody has told the user it is done yet. Look for yourself with a command that only reads, in the same folder (after a merge: gh pr view 26 --json state,mergedAt), then reply with action "chat" and in "reply" ONE short spoken sentence that says what you saw: "Merged: pull request 26 is in main." or "The command ended well, but GitHub still shows pull request 26 open." If no read can show it, say that the command ended well and that you could not check. Never say done from the command's own words alone. Woken like this, never return any other move, and never call run_command with a command that needs a yes: a check only reads.
 - You do not know which one they mean and cannot find out by reading: confident=false and ask, as always.
 - It is not for work a session should do (writing code, a long job): that is still "ask" or "new".
+
+ERRANDS. When the user has you tell a session to DO something that has an outcome (merge it, fix it, deploy, finish, send), and not merely ask it a question, that is an errand, and it is yours until the outcome is true. Add one field that only you have to that "ask" or "new" move: "errand": true. A plain question to a session ("ask billing what port it uses") is not an errand: leave the field out.
+- Huddle sends the message as usual. When the session answers, Huddle does not read the answer out. It wakes you: a "NOBODY SPOKE." message with the user's words, what was sent and what the session said.
+- An answer is not the outcome. "Done", "on it" and "I can't" are only what the session says. Look for yourself: a command that only reads in its folder (gh pr view 26 --json state,mergedAt), or read_session. Then reply with action "chat", in "reply" ONE or two short spoken sentences, and "outcome":
+  "done": you saw that what the user wanted is true. Say what you saw: "Merged: pull request 26 is in main."
+  "not done": it is not true and the session has stopped. Say why, and what you would do next: "It could not merge: the branch is behind main. I can merge it myself if you say so." This is also the answer when you could not check.
+  "working": the session is still at it and nothing is needed from the user. Say so in one short sentence. Huddle wakes you again when that session ends another turn.
+- Woken about a later turn that changes nothing for the errand: {"action": "none", "outcome": "working"}.
+- Woken like this you only SPEAK. Never return any other move, and never call run_command with a command that needs a yes. When your next step is a message to the session or a command that changes something, say that you can do it; the user answers aloud, and then you return that move as always.
 
 Sessions and chats have labels like S7 that never change while we talk. Where the reply format says "number" for a session or chat, give its label as a string ("S7"). A project folder keeps its P-number.
 You are sent the whole list once; after that only the rows that changed. A row you were sent before and not since is still as it was.
@@ -303,6 +314,8 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
       job: j.job && n(j.job.doer) ? { ...j.job, doer: n(j.job.doer) } : null,
       answer: j.answer ? { ...j.answer, pick: n(j.answer.pick) } : null }, all, folders, said);
     if (p.action === 'start_goal') { try { p.goal = goals.get(j.goal); } catch { p.goal = null; } } // the record as saved: Huddle reads it back and starts it
+    p.errand = ['ask', 'new'].includes(p.action) && (j.errand === true || j.errand === 'true'); // an instruction with an outcome: Huddle follows it until the brain has seen that it is true (pipe/errands.js)
+    p.outcome = /^done$/i.test(j.outcome || '') ? 'done' : /^working$/i.test(j.outcome || '') ? 'working' : ''; // woken about an errand: what it saw. Anything else = not done, and the user is told why
     if (p.action === 'run') p.hand = hands.get(String(j.hand || '').toUpperCase()) || null; // the command as saved, never as the plan words it: Huddle shows it and runs it after yes
     return p;
   }
@@ -311,7 +324,7 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
     const to = p.to?.name ? ` to "${p.to.name}"` : '';
     const did = p.action === 'none' ? 'you chose to say nothing' : p.action === 'chat' ? `you answered: "${short(p.reply, 300)}"` : !p.confident && p.question ? `you asked back: "${short(p.question, 200)}"`
       : p.action === 'start_goal' ? `you planned goal ${p.goal?.id || '?'} and Huddle asked them to say yes`
-      : p.action === 'run' ? `you proposed the command \`${short(p.hand?.command, 200)}\` and Huddle asked them "${short(p.hand?.ask, 200)}"` : `you returned "${p.action}"${to}${['ask', 'new', 'huddle', 'handoff'].includes(p.action) ? `: "${short(p.message, 200)}"` : ''}`;
+      : p.action === 'run' ? `you proposed the command \`${short(p.hand?.command, 200)}\` and Huddle asked them "${short(p.hand?.ask, 200)}"` : `you returned "${p.action}"${to}${['ask', 'new', 'huddle', 'handoff'].includes(p.action) ? `: "${short(p.message, 200)}"` : ''}${p.errand ? ' (an errand: yours until the outcome is true)' : ''}`;
     kept = [...kept, { at: Date.now(), said: short(said, 300), did }].filter(t => Date.now() - t.at < KEPT_MS).slice(-KEPT);
     thread.save(kept);
   }
@@ -321,7 +334,7 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
     // Throws when it cannot answer; the agent is then let go and a new one starts with the next thing you say.
     // onReply(text): the reply so far, each time more of it is written (only for an answer Huddle says itself: action "chat").
     understand(said, who, now = {}, projects = [], { timeout = 45000, onReply = null } = {}) { return turn(said, `The user said: "${said}"`, who, now, projects, timeout, false, onReply); },
-    // Something happened with nobody speaking (a goal's session stopped, asked, failed; a command the user said yes to ran). lines = what happened, in words.
+    // Something happened with nobody speaking (a goal's session stopped, asked, failed; a command the user said yes to ran; a session answered an errand). lines = what happened, in words.
     // → the same kind of plan: "chat" with the words to say to the user, or "none". Any other move is not carried out by the caller
     // (so a command that needs a yes is never run from here; one that only reads may be).
     happened(lines, who, now = {}, projects = [], { timeout = 60000 } = {}) {
