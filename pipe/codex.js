@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
+const asks = require('./asks');
 
 const home = () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 const root = () => path.join(home(), 'sessions');
@@ -40,26 +41,33 @@ function typed(t) {
 }
 const WANTED = /"(session_meta|task_started|task_complete|turn_aborted|item_completed|message)"/;
 
-// One rollout file → { meta, topic: your last prompt, answer: its last finished answer, askAt, at, running, stopped }
+// One rollout file → { meta, topic: your last prompt, answer: its last finished answer, askAt, at, running, stopped, ask }
+// ask = a question it put to you with its own tool (request_user_input in the terminal, request_user_input_async in the
+// desktop app) that has no answer on file: { text, at, held }. held = Codex took the question and went on working (the
+// desktop app does this); not held = the turn stands still on it, in its own window. Your next message, a new turn or
+// stopping the turn closes it.
 function parse(text) {
-  const out = { meta: null, topic: '', answer: '', askAt: 0, at: 0, running: false, stopped: false };
-  let seen = false, lastText = '', lastAt = 0, fallback = '';
+  const out = { meta: null, topic: '', answer: '', askAt: 0, at: 0, running: false, stopped: false, ask: null };
+  let seen = false, lastText = '', lastAt = 0, fallback = '', ask = null;
   for (const line of text.split('\n')) {
-    if (line[0] !== '{' || !WANTED.test(line)) continue;
+    if (line[0] !== '{' || !(WANTED.test(line) || line.includes('"request_user_input') || (ask && line.includes(ask.id)))) continue;
     let j; try { j = JSON.parse(line); } catch { continue; }
     const p = j.payload || {}, at = Date.parse(j.timestamp) || 0;
     if (j.type === 'session_meta') { if (!out.meta) out.meta = p; continue; }
+    if (j.type === 'response_item' && p.type === 'function_call' && /^request_user_input/.test(p.name || '')) { ask = { id: String(p.call_id || ''), text: asks.question(p.arguments), at, held: false }; continue; }
+    if (j.type === 'response_item' && p.type === 'function_call_output' && ask && p.call_id === ask.id) { if (/"accepted"\s*:\s*true/.test(typeof p.output === 'string' ? p.output : JSON.stringify(p.output || ''))) ask.held = true; else ask = null; continue; } // any other output is your answer
     if (j.type === 'event_msg') {
-      if (p.type === 'task_started') { out.running = true; out.stopped = false; out.askAt = at; lastText = ''; }
+      if (p.type === 'task_started') { out.running = true; out.stopped = false; out.askAt = at; lastText = ''; ask = null; }
       else if (p.type === 'task_complete') { out.running = false; const a = String(p.last_agent_message || lastText || '').trim(); if (a) { out.answer = a; out.at = at; } }
-      else if (p.type === 'turn_aborted') { out.running = false; out.stopped = true; }
+      else if (p.type === 'turn_aborted') { out.running = false; out.stopped = true; ask = null; }
       else if (p.type === 'item_completed' && p.item?.type === 'UserMessage') { const t = (p.item.content || []).filter(c => c && c.type === 'text').map(c => typed(c.text)).filter(Boolean).join('\n'); seen = true; if (t) out.topic = t; }
       continue;
     }
     if (j.type !== 'response_item' || p.type !== 'message') continue;
-    if (p.role === 'user') { const t = (p.content || []).filter(c => c && c.type === 'input_text').map(c => typed(c.text)).filter(Boolean).join('\n'); if (t) fallback = t; }
+    if (p.role === 'user') { const t = (p.content || []).filter(c => c && c.type === 'input_text').map(c => typed(c.text)).filter(Boolean).join('\n'); if (t) fallback = t; ask = null; } // you wrote back (the app sends a picked option as a message too)
     else if (p.role === 'assistant' && (!p.phase || p.phase === 'final_answer')) { const t = textOf(p.content, 'output_text'); if (t) { lastText = t; lastAt = at; } }
   }
+  out.ask = ask && { text: ask.text, at: ask.at, held: ask.held };
   if (!seen) out.topic = fallback;                // versions that don't write UserMessage items
   if (!out.answer && lastText && !out.running) { out.answer = lastText; out.at = lastAt; } // versions that don't write task_complete
   return out;
@@ -99,17 +107,20 @@ function entry({ file, id }, st) {
     let info = null;
     try {
       const p = parse(readText(file));
-      if (yours(p.meta)) info = { id: p.meta.id || id, cwd: p.meta.cwd || null, headless: p.meta.source === 'exec', topic: p.topic || null, answer: p.answer || null, askAt: p.askAt, at: p.at, running: p.running, stopped: p.stopped };
+      if (yours(p.meta)) info = { id: p.meta.id || id, cwd: p.meta.cwd || null, headless: p.meta.source === 'exec', topic: p.topic || null, answer: p.answer || null, askAt: p.askAt, at: p.at, running: p.running, stopped: p.stopped, ask: p.ask };
     } catch {}
     c = { mtimeMs: st.mtimeMs, info }; cache.set(file, c);
   }
   if (!c.info) return null;
-  const { answer, askAt, at, running, stopped, ...info } = c.info;
+  const { answer, askAt, at, running, stopped, ask, ...info } = c.info;
   const title = names().get(info.id) || null;
   const working = running && Date.now() - st.mtimeMs < WORKING_MS;
   const turn = running ? { askAt: askAt || st.mtimeMs, ...(working ? {} : { stopped: true }) } : answer ? { askAt: askAt || at, text: answer, at: at || st.mtimeMs, ...(stopped && { stopped: true }) } : null;
+  // Waiting on you: an open question from its ask tool, or a finished answer that ends on a question (pipe/asks.js).
+  // While its turn is still going, the question sits in its own window: a message from Huddle would start a second turn.
+  const w = asks.waits({ ask: ask && { text: ask.text, at: ask.at, here: running }, ended: !running && !stopped && answer ? { text: answer, at: at || st.mtimeMs } : null });
   return { ...info, name: title || (info.topic || '').replace(/\s+/g, ' ').slice(0, 40) || null, title, source: 'codex', turn, answer,
-    lastActive: st.mtimeMs, state: working ? 'working' : 'asleep', needs: null, blocked: false, summary: null, jobId: null, pid: null, open: false };
+    lastActive: st.mtimeMs, state: w ? 'waiting' : working ? 'working' : 'asleep', needs: w ? w.needs : null, blocked: !!w?.blocked, asked: !!w?.asked, since: w ? w.since : 0, summary: null, jobId: null, pid: null, open: false };
 }
 
 // [{ id, name, topic, cwd, lastActive, state, source: 'codex', … }] — same shape as sessions.list(), so every caller treats them alike.

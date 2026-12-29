@@ -41,7 +41,7 @@ Speech-to-text runs on this Mac (Apple's on-device recognizer) in a tiny helper,
 
 A few words beside the tray face, and only what matters most: **"2 need you"** in amber, else **"3 working"**, else just the face. Hover for names. The same rows sit under NEEDS YOU and WORKING in the dropdown (one set of rules: `rank.js`).
 
-- **Needs you:** a session waiting for your permission or an answer (for 10 s or more), a background session that stopped on a question, an answer to something you asked that you haven't opened or heard, a send that failed, or Huddle asking "go ahead?".
+- **Needs you:** a session waiting for your permission or an answer (for 10 s or more), a background session that stopped on a question, a Codex or Grok session that asked you something (`pipe/asks.js`), an answer to something you asked that you haven't opened or heard, a send that failed, or Huddle asking "go ahead?".
 - **Working:** Claude Code says the session is busy, or something you sent is still being answered.
 - Session status comes from the files Claude Code writes itself (`~/.claude/sessions`, `~/.claude/jobs`), so work you started outside Huddle counts too.
 
@@ -53,7 +53,7 @@ Nothing pops up when an agent needs you. It shows under NEEDS YOU in the list an
 
 - **Answer it:** click its row. Its question is the last thing in the view. Hold ⌥ and say your answer: it goes to that one.
 - **An answer to something you asked from Huddle** that ends on a choice is also said aloud, once, with its question. Hold ⌥ to answer. Huddle waits 90 seconds for it; after that it is only in the list.
-- Four kinds: an answer that ends on a choice (`pipe/decide.js`), a group waiting for your go-ahead, a background session stopped on a question (your words go to that same session, `pipe/answer.js`), and a session stopped on a prompt in its own window (Huddle can't answer that one: "Open session").
+- Four kinds: an answer that ends on a choice (`pipe/decide.js`), a group waiting for your go-ahead, a background session stopped on a question (your words go to that same session, `pipe/answer.js`; a Codex or Grok session whose turn ended on a question gets them as a message), and a session stopped on a prompt in its own window (Huddle can't answer that one: "Open session").
 - A finished session whose work is merged: open its row and Huddle asks there whether to clean it up.
 
 Test: `needs-test.js` (the real app, a made-up mic, speaker, brain and `claude`; it never takes the keyboard). `node decide-context-test.js` checks the project-name rules (offline).

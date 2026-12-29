@@ -59,6 +59,38 @@ module.exports = async ({ act, voice, bubble, win, mailbox, brainIs, decision })
       await act('ten dollars');
       ok('your own words go to it as the answer', await until(() => sentTo('s-price').length === 1 && /answer: ten dollars/.test(sentTo('s-price')[0].text)), sentTo('s-price').map(x => x.text));
     }
+
+    // 3. a Codex session whose turn ended on a question: it needs you like a Claude Code one, and your words are sent to it
+    const CID = '01a2785b-6c26-7d31-8df0-0000000000c1', day = path.join(HOME, '.codex', 'sessions', '2026', '12', '20'), t0 = Date.now() - 6 * 60000;
+    const line = (at, type, payload) => JSON.stringify({ timestamp: new Date(at).toISOString(), type, payload });
+    fs.mkdirSync(day, { recursive: true });
+    fs.writeFileSync(path.join(day, `rollout-2026-12-20T10-00-00-${CID}.jsonl`), [
+      line(t0, 'session_meta', { id: CID, cwd: HOME, originator: 'Codex Desktop', source: 'vscode', thread_source: 'user' }),
+      line(t0, 'event_msg', { type: 'task_started', turn_id: 't' }),
+      line(t0, 'response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'get the checkout fix ready' }] }),
+      line(t0 + 60000, 'response_item', { type: 'message', role: 'assistant', phase: 'final_answer', content: [{ type: 'output_text', text: 'The fix is ready and the tests pass.\n\nShould I merge it into main now, or wait for your review?' }] }),
+      line(t0 + 60000, 'event_msg', { type: 'task_complete', turn_id: 't', last_agent_message: 'The fix is ready and the tests pass.\n\nShould I merge it into main now, or wait for your review?' }),
+    ].join('\n') + '\n');
+    fs.writeFileSync(path.join(HOME, '.codex', 'session_index.jsonl'), JSON.stringify({ id: CID, thread_name: 'checkout fix' }) + '\n');
+    const fake = path.join(HOME, 'codex-stand-in'); fs.writeFileSync(fake, '#!/bin/sh\ncat > /dev/null\necho \'{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"Merged."}}\'\n', { mode: 0o755 });
+    process.env.HUDDLE_CODEX_BIN = fake; // the real Codex is never started
+    const said3 = said.length;
+    const beat = setInterval(() => win.webContents.send('tick'), 300); // the list reloads on the app's beat while it is open; here it stays closed, so the test gives the beat
+    const shown = await until(() => win.webContents.executeJavaScript(`(() => { const t = document.getElementById('list')?.innerText || ''; return /NEEDS YOU[\\s\\S]*checkout fix/i.test(t) && !/WORKING[\\s\\S]*checkout fix/i.test(t) ? t : ''; })()`).catch(() => ''), 12000);
+    ok('a Codex session that stopped on a question is under NEEDS YOU', !!shown, await win.webContents.executeJavaScript(`document.getElementById('list')?.innerText`).catch(e => e.message));
+    ok('with its question as the line under its name', /Should I merge it into main now, or wait for your review\?/.test(shown || ''), shown);
+    if (focus) {
+      const q3 = await focus({}, { id: CID, name: 'checkout fix', reply: '' });
+      ok('opening its row hands back its question, to be answered in your own words', q3?.kind === 'job' && q3.title === 'Should I merge it into main now, or wait for your review?', q3);
+      plans = [{ action: 'answer_pending', answer: { kind: 'correct', text: 'merge it now' } }];
+      await act('merge it now');
+      const sent3 = await until(() => mailbox.all().find(x => x.to.id === CID));
+      ok('your words go to the Codex session as a message', sent3?.text === 'merge it now' && sent3.to.source === 'codex', sent3 && { text: sent3.text, to: sent3.to });
+      ok('and it leaves NEEDS YOU at once', await until(() => win.webContents.executeJavaScript(`!/NEEDS YOU[\\s\\S]*Should I merge it into main/i.test(document.getElementById('list')?.innerText || '')`).catch(() => false)));
+      ok('what it says back arrives as its answer', await until(() => mailbox.get(sent3?.id)?.reply === 'Merged.', 15000), sent3 && mailbox.get(sent3.id));
+    }
+    clearInterval(beat);
+    ok('a session\'s own question is not read out unasked', !said.slice(said3).some(t => /merge it into main/.test(t)), said.slice(said3));
     ok('the list was never opened by Huddle', !win.isVisible());
   } catch (err) { fails++; console.log('FAIL  crashed', err.stack); }
   console.log(fails ? `${fails} FAILED` : 'all passed'); app.exit(fails ? 1 : 0);

@@ -65,7 +65,21 @@ A Claude Code background session that stops on a question is answered from the d
 - A session that lives in your home folder: Claude Code will not start it in the background (it checks trust on the session's own folder, and trusts the home folder one session at a time, asked only in a terminal window). It keeps your answer on the session, and Huddle opens the session in Terminal (`claude attach`): choose Yes at "Trust this folder?" and it runs with your answer. Running the command from another folder does not get around this (tested, Claude Code 2.1.356).
 - Sessions asleep on a question (process gone) are now seen too, for 3 days; before, only ones with a live process were.
 - Typing to such a session in the dropdown, or "tell <name> …", goes the same way.
-- Not yet: a permission prompt or a menu in a session's own terminal window (nothing on disk to answer; the panel still only opens it), and a Codex session you ran yourself that ended on a question.
+- Not yet: a permission prompt or a menu in a session's own terminal window (nothing on disk to answer; the panel still only opens it).
+
+### Codex and Grok sessions that wait on you
+
+Neither writes a status the way Claude Code does, so it is read from what the session itself wrote down (`asks.js`, used by `codex.js` and `grok.js`). A session is **waiting on you** when:
+
+- it called its own ask-the-user tool and no answer is on file. Codex: `request_user_input` (terminal) and `request_user_input_async` (desktop app). Grok: `ask_user_question`. The question is shown word for word.
+- or its turn ended and the last line of its answer is a question to you (a real sentence ending in "?"; "more?" does not count). Grok writes no "turn ended" line, so for Grok that means quiet for 2 minutes.
+
+Such a row has `state: 'waiting'` and `needs`, and is in `sessions.waiting()` with `source: 'codex' | 'grok'`: the same list the menu bar and the brain read for Claude Code. Your answer, a new turn, or stopping the turn ends it; a question older than 3 days is left alone.
+
+- Its turn is over (`blocked`): what you say to it from Huddle is sent as a plain message (it is woken with it: `codex exec resume`, `grok -p --resume`), and that is its answer.
+- Its turn is still going (a question standing in its own window): Huddle cannot answer that one; the panel opens the session.
+- Not seen: a permission prompt ("allow this command?"). Neither tool writes it to its session files.
+- Checked against real Codex files on one Mac (433 sessions, 4 uses of the ask tool, Dec 2026). The Grok side follows Grok's own guide for `updates.jsonl` and made-up files; it has not been run against a real Grok session.
 
 Test both: `node start-answer-test.js` (fake `claude` and `codex`, throwaway HOME).
 
@@ -158,7 +172,7 @@ Something you ask Huddle to see through ("make sure these 21 items get closed") 
 - A group is `not started`, `working`, `waiting on you`, `stopped` (its turn ended), `failed` or `done`. Only the brain says `done` (`update_goal`), after it has seen what the session wrote. Every group done closes the goal.
 - Open goals, and a plan from the last hour that still waits for your yes, are put in front of the brain as plain lines (`brief()`), again whenever they change.
 - **The wake-up.** `check(goal, world)` works out, from the mailbox and the sessions on disk, what happened to each group since Huddle last looked: its session ended its turn, asks you something, failed, or has written nothing for 45 minutes. It is read-only; the app calls it every 5 s while a goal is open (`menubar/main.js` `tickGoals`), writes the new state down, starts the next group, and wakes the brain with what happened (`chief.happened`). Each event is raised until it is marked told (`told`), so a restart in between loses nothing, and never after.
-- A session Huddle started is a headless run: it cannot stop mid-turn, so "finished" and "asks" both arrive as the answer on its mailbox record. A session that already existed is watched as it is on disk after its task's answer. Codex and Grok: finished or not; "waiting on you" is Claude Code only.
+- A session Huddle started is a headless run: it cannot stop mid-turn, so "finished" and "asks" both arrive as the answer on its mailbox record. A session that already existed is watched as it is on disk after its task's answer. Codex and Grok: finished, or waiting on you when it asked a question (see "Codex and Grok sessions that wait on you").
 - A plan you never said yes to is dropped after a day. Labels are never used twice.
 - "Job" already means three other things in Huddle (a group room's task, Claude Code's background job, a card kind), so this is a goal.
 
