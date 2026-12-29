@@ -221,10 +221,31 @@ const canAnswer = (s) => !!(s && s.blocked && s.jobId);
 const waitKey = (id, s) => `s:${id}:${s.since}`;
 const closeKey = (id, s) => closed.sessionKey(id, s); // what × closes it under: the question itself, so the same question does not come back when the session's status is written again
 const answered = new Set(); // questions whose answer is on its way: they leave the panel and the count at once
+// Your message went. Hands-free you are listening, not looking: Huddle SAYS so and only the wave shows. Otherwise the
+// short "Sent" line shows as before.
+function sentLine(who, show) {
+  tell(`told you: sent to ${who}`);
+  if (call.active && settings.speak) { say(`Sent to ${who}.`); return hideBubble(1500); }
+  show();
+}
+// What a session says after your answer went straight to it (after.js): said like any other answer. Checked on the beat.
+const later = require('./after')({ answerOf: (id) => sessions.lastAnswer(id), stateOf: (id) => sessions.list({ all: true }).find(x => x.id === id)?.state });
+function tickAfter() {
+  if (!later.waiting().length || !quiet() || speakingNow || Date.now() < holdUntil) return;
+  const r = later.due()[0]; if (!r) return;
+  const who = short1(r.name);
+  last = { id: r.id, name: r.name, at: Date.now(), reply: r.reply };
+  heard = { id: r.id, name: r.name, say: '', reply: r.reply, at: Date.now() }; // for "more"
+  tell(`${r.name} replied (${r.reply.length} chars)`); trace('reply after answer', { chars: r.reply.length });
+  if (!settings.speak) { if (!process.env.HUDDLE_DEV) new Notification({ title: `${who} answered`, body: r.reply.replace(/\s+/g, ' ').slice(0, 220) }).show(); return; }
+  talking = true; working = null;
+  if (!call.active) showWork({ color: WHITE, status: 'Speaking', tag: who, strength: 0.6, force: true });
+  say(`${who} says: ${r.reply}`, { done: () => { talking = false; hideBubble(200); } });
+}
 function answerSession(id, s, text) {
   const key = waitKey(id, s), ck = closeKey(id, s), who = fname(s.name || 'it');
   answered.add(key); aside.delete(ck);
-  showWork({ color: SESSION_COLORS[0], status: `Sending your answer to ${who}`, tag: `You → ${who}`, strength: 0.45, force: true });
+  if (!call.active) showWork({ color: SESSION_COLORS[0], status: `Sending your answer to ${who}`, tag: `You → ${who}`, strength: 0.45, force: true });
   answer.answerJob({ id, jobId: s.jobId, pid: s.pid }, text).then((r) => {
     dbg('answered', JSON.stringify({ session: s.name, job: s.jobId, queued: !!r.queued })); tell(`answer ${r.queued ? 'waiting in Terminal for' : 'sent →'} ${s.name}`);
     if (r.queued) { // a home-folder session: Claude Code starts it only in a terminal window, after you say Yes there. Open that window; your answer is already on the session.
@@ -234,7 +255,8 @@ function answerSession(id, s, text) {
       if (settings.speak) say(`${who} lives in your home folder, so Claude Code asks you first. I opened it in Terminal. Choose Yes there and it gets your answer.`);
       return;
     }
-    showWork({ color: GREEN, status: `Sent. ${who} is on it.`, tag: `You → ${who}`, still: true, force: true }); hideBubble(1800);
+    later.sent(id, s.name || who);
+    sentLine(who, () => { showWork({ color: GREEN, status: `Sent. ${who} is on it.`, tag: `You → ${who}`, still: true, force: true }); hideBubble(1800); });
   }).catch(e => {
     fail('answer', e.message);
     answered.delete(key); aside.add(ck); // back under NEEDS YOU, without popping up again
@@ -1174,14 +1196,15 @@ ${t.text}
 }
 function countdownSend(target, message, { going = `Sending to ${fname(target.name)}…`, gone = `Sent. ${fname(target.name)} is on it.`, delay = 1600 } = {}) {
   const DELAY = delay;
-  toBubble({ t: 'target', name: target.name });
-  if (!DELAY) { sendTo(target, message); toBubble({ t: 'state', status: gone, mode: 'ok', hint: '' }); return hideBubble(1500); }
+  if (!call.active) toBubble({ t: 'target', name: target.name });
+  const answers = !!(target.id && canAnswer(sessions.waiting().get(target.id))); // it goes as the answer to its question: answerSession says "sent" once it really has
+  const done = (ms) => { if (!answers) sentLine(fname(target.name), () => { toBubble({ t: 'state', status: gone, mode: 'ok', hint: '' }); hideBubble(ms); }); };
+  if (!DELAY) { sendTo(target, message); return done(1500); }
   toBubble({ t: 'state', status: going, mode: 'send', countdown: DELAY, hint: '' });
   pendingSend = setTimeout(() => {
     pendingSend = null;
     sendTo(target, message);
-    toBubble({ t: 'state', status: gone, mode: 'ok', hint: '' });
-    hideBubble(700);
+    done(700);
   }, DELAY);
 }
 function typeIntoChat(chat, text) {
@@ -1440,7 +1463,7 @@ app.whenReady().then(() => {
   // A Claude.ai / Dot answer Huddle was waiting on when it quit can't be picked up again: don't leave it "Working" forever.
   for (const m of mailbox.all()) if (m.chatJob && m.status === 'waking') mailbox.update(m.id, { status: 'failed', error: `Huddle restarted while ${m.to.name} was answering. Check the chat.` });
   // The heartbeat. On quit the windows are destroyed a moment before the app goes: a tick in that gap must not touch them.
-  const beat = setInterval(() => { if (win.isDestroyed()) return; announce(); tickDecide(); tickWork(); tickGoals(); runChatGPT(); if (win.isVisible()) win.webContents.send('tick'); }, 1500);
+  const beat = setInterval(() => { if (win.isDestroyed()) return; announce(); tickDecide(); tickAfter(); tickWork(); tickGoals(); runChatGPT(); if (win.isVisible()) win.webContents.send('tick'); }, 1500);
   app.on('will-quit', () => clearInterval(beat));
 });
 // A Claude Code session asked ChatGPT (huddle_chatgpt): run it here, where Huddle has the Automation grant for Comet.

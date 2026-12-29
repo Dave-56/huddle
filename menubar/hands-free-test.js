@@ -8,7 +8,7 @@
 const { app } = require('electron');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 
-module.exports = async ({ act, talk, voice, bubble, brainIs, earIs, live, call, settings }) => {
+module.exports = async ({ act, talk, voice, bubble, brainIs, earIs, live, call, settings, mailbox }) => {
   const HOME = os.homedir();
   if (fs.existsSync(path.join(HOME, 'Library', 'Keychains'))) { console.log('FAIL  run this with a throwaway HOME'); return app.exit(1); }
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -164,6 +164,18 @@ module.exports = async ({ act, talk, voice, bubble, brainIs, earIs, live, call, 
     holdAndSay('second');
     ok('holding ⌥ still works', await until(() => said[said.length - 1] === 'Two.'), said.slice(-2));
     await until(() => call.active); endSpeech(); await sayOpen('Close.'); await until(() => !call.active);
+
+    // 12b. hands-free, a message for a session: Huddle SAYS it was sent, and only the wave shows (no "Sent" line)
+    plans = [{ reply: 'Go on.' }, { action: 'ask', to: { id: 's-landing', name: 'landing page' }, message: 'Ship the hero section.' }];
+    holdAndSay('hello again'); await until(() => said[said.length - 1] === 'Go on.'); await until(() => call.active); endSpeech();
+    await sayOpen('Tell landing page to ship the hero section.');
+    ok('it is sent', await until(() => mailbox.all().some(m => m.to.id === 's-landing' && /Ship the hero/.test(m.text))));
+    ok('Huddle says so aloud', await until(() => said[said.length - 1] === 'Sent to landing.'), said.slice(-2));
+    await sleep(300);
+    ok('no "Sent" line is written: the wave only', !/^Sent/.test(await status()), await status());
+    endSpeech();
+    ok('and it goes back to listening on the same mic', (await sleep(500), call.active && openEars() === 1 && !/^Sent/.test(await status())), await status());
+    await sayOpen('Close.'); await until(() => !call.active);
 
     // 13. switched off: Huddle works as before (hold ⌥ every time)
     settings.handsFree = 'off';
