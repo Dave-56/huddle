@@ -12,6 +12,10 @@ const { spawn } = require('node:child_process');
 const os = require('node:os');
 const path = require('node:path');
 
+// Anything sh fills in or rewrites ($NAME, ${…}, $'…', {a,b}) is judged as written and run as rewritten, so the rules below
+// that refuse an argument (find -delete, sort -o, gh api -X) could be walked past. Such a command always waits for a yes.
+const FILLED = 'part of it is filled in by the shell';
+
 // The command as sh would split it: [[word, …], …], one list per command in a pipe or a chain (| || && ;).
 // → { parts, odd }: odd = why this is more than plain commands (a file is written, a command inside a command, …).
 function split(command) {
@@ -28,6 +32,7 @@ function split(command) {
         if (i >= s.length) { odd = 'a quote is left open'; break; }
         if (s[i] === '"') break;
         if (s[i] === '`' || (s[i] === '$' && s[i + 1] === '(')) { odd = 'it runs a command inside the command'; break; }
+        if (s[i] === '$') { odd = FILLED; break; } // "${X:--delete}" is one harmless-looking word here and -delete once sh has filled it in
         if (s[i] === '\\' && i + 1 < s.length) i++;
         word += s[i];
       }
@@ -44,6 +49,7 @@ function split(command) {
     }
     else if (c === '`' || c === '(' || c === ')') odd = 'it runs a command inside the command';
     else if (c === '#' && word === null) odd = 'part of it is a comment';
+    else if (c === '$' || c === '{' || c === '}') odd = FILLED; // ${X:--delete}, $'-delete', -{delete,print}: sh rewrites the word after it was judged
     else word = (word || '') + c;
   }
   endPart();
@@ -55,7 +61,7 @@ const READS = {
   ls: null, cat: null, head: null, tail: null, wc: null, grep: null, pwd: null, whoami: null, which: null, stat: null, du: null, df: null,
   ps: null, pgrep: null, uname: null, sw_vers: null, uptime: null, cut: null, tr: null, basename: null, dirname: null, realpath: null,
   jq: null, echo: null, cd: null, diff: null, mdfind: null,
-  rg: { no: /^--pre(=|$)/ },
+  rg: { no: /^--pre(=|$)|^--hostname-bin/ }, // both run a program
   sort: { no: /^-[a-zA-Z]*o|^--output|^--compress-program/ }, // -o writes a file; the other runs a program
   uniq: { max: 1 },                       // a second name is a file it writes
   date: { only: /^[+-]/ },                // a bare argument sets the clock
@@ -87,7 +93,7 @@ function reads([cmd, ...args]) {
   if (cmd === 'gh') {
     if (args.some(a => a === '--web' || a === '-w')) return false; // opens the browser
     if (args[0] === 'status') return true;
-    if (args[0] === 'api') return !args.slice(1).some(a => SENDS.test(a));
+    if (args[0] === 'api') return !args.slice(1).some(a => SENDS.test(a) || /^--hostname/.test(a) || /^[a-z]+:\/\//i.test(a)); // and only github.com: no other host, no whole address
     return Object.hasOwn(GH, args[0]) && !!args[1] && GH[args[0]].test(args[1]);
   }
   return Object.hasOwn(READS, cmd) && fits(READS[cmd], args);

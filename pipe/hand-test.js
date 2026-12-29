@@ -10,7 +10,8 @@ const free = (c) => hand.judge(c).free, all = (list, want) => list.filter(c => f
   // 1. what only reads runs freely
   let wrong = all(['ls -la', 'pwd', 'cat package.json | head -5', 'git status', 'git -C /tmp/x log --oneline -5', 'git diff main...HEAD', 'git branch --show-current', 'git remote -v', 'git stash list',
     'gh pr list', 'gh pr view 12 --json state,mergedAt', 'gh pr checks 12', 'gh pr list --state open 2>/dev/null', 'gh run list --limit 5', 'gh api repos/a/b/pulls/3', 'gh search prs wave',
-    'cd /tmp && ls', 'grep -rn "a|b; rm -rf x" .', "grep 'it > that' notes.txt", 'find . -name "*.js" | wc -l', 'ps aux | grep node | sort -r', 'date +%s', 'echo $HOME', 'git log 2>&1 | tail -3'], true);
+    'cd /tmp && ls', 'grep -rn "a|b; rm -rf x" .', "grep 'it > that' notes.txt", 'find . -name "*.js" | wc -l', 'ps aux | grep node | sort -r', 'date +%s', 'echo hi', 'git log 2>&1 | tail -3',
+    "jq '{name: .name, v: $ENV.HOME}' package.json", "git log --format='%h ${x} {y}' -3", 'grep -n \\$HOME notes.txt'], true);
   ok('reading runs freely: files, git, pull requests, pipes and chains of them', wrong.length === 0, wrong);
 
   // 2. the four the tracker names, and their relatives, wait for a yes
@@ -25,6 +26,13 @@ const free = (c) => hand.judge(c).free, all = (list, want) => list.filter(c => f
     '(rm x)', 'FOO=1 rm x', 'env rm x', 'xargs rm', 'find . -delete', 'find . -name x -exec rm {} ;', 'sort -o out a', 'sort -uo out a', 'sort --compress-program=sh a', 'uniq a out', 'rg --pre sh x',
     'git diff --output=x', 'git -c core.pager=sh log', 'git log # rm', "echo 'open", 'date 010100002027', 'ls \\\nrm x', '', '   '], false);
   ok('…tucked into a chain, a pipe, a file write, a command inside a command, or a flag that writes or runs', wrong.length === 0, wrong);
+  // sh fills these in AFTER they were judged: each would turn into find -delete, sort -o, gh api -X … behind a harmless-looking word
+  wrong = all(['find . ${X:--delete}', 'find . "${X:--delete}"', "find . $'-delete'", 'find . $"-delete"', 'find . -{delete,print}', 'find . ${X:--exec} rm {} ;', 'sort -{o,u} out a',
+    'gh api ${X:--XDELETE} repos/a/b', 'gh api repos/a/b/issues ${X:--f} title=x', 'gh pr view 3 ${X:---web}', 'git diff ${X:---output=x}', 'rg ${X:---pre=sh} x', 'uniq ${X:-a${IFS}out}',
+    'echo $HOME', 'ls "$HOME"', 'ls $X', 'cat {a,b}'], false);
+  ok('…or behind something the shell fills in: $NAME, ${…}, $\'…\', {a,b}', wrong.length === 0 && /filled in by the shell/.test(hand.judge('find . ${X:--delete}').why), wrong);
+  wrong = all(['gh api --hostname example.com x', 'gh api --hostname=example.com x', 'gh api https://example.com/x', 'rg --hostname-bin ./x --hyperlink-format y foo'], false);
+  ok('gh api reads only github.com, and rg may not be handed a program to run', wrong.length === 0, wrong);
   wrong = all(['cat ~/.ssh/id_ed25519', 'cat .env', 'grep -r password .', 'cat ~/.aws/credentials', 'gh auth token', 'gh auth status -t', 'ls ~/Library/Keychains'], false);
   ok('where keys and passwords are kept is never read without a yes', wrong.length === 0, wrong);
   ok('a command it has never heard of is asked about, and it says why in plain words', /"frobnicate --all" is not known to only read/.test(hand.judge('frobnicate --all').why) && /writes to a file/.test(hand.judge('ls > x').why), hand.judge('frobnicate --all'));
