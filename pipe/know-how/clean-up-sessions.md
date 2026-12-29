@@ -40,7 +40,7 @@ Join one `claude rm` per session with `;` so that one refusal does not stop the 
 
 That is one call to run_command, with "ask". The question is spoken, so keep it short (under 200 characters): how many, what kind, and two or three names. The screen shows the whole command.
 
-    Remove 14 finished sessions that have been quiet for over a day, like installer, timeline screen and screenshot?
+    Remove 14 finished sessions that have been quiet for over a day, like billing fix, landing page and old demo?
 
 If some of them have a working copy, say so: "… and delete the working copies of 2 of them?"
 More than 30 at once: take the 30 that have been quiet the longest, and say there are more.

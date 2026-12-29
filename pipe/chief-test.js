@@ -377,11 +377,11 @@ const last = (sdk) => sdk.seen.got[sdk.seen.got.length - 1];
     fs.rmSync(path.join(mine, 'clean-up-sessions.md'));
 
     const runs = [], out = [], saved = []; let tools = null;
-    const hand = { judge: theHand.judge, run: async (command, o) => { runs.push([command, o.cwd]); return /^cat /.test(command) ? theHand.run(command, o) : { code: 0, out: '2026-12-29T02:00:00Z\naaaa1111\tdone\t2026-12-01T00:22\t-\tinstaller\nbbbb2222\tdone\t2026-12-20T10:00\t-\ttimeline screen\ncccc3333\tworking\t2026-12-29T01:59\t-\tbilling', timedOut: false }; } };
+    const hand = { judge: theHand.judge, run: async (command, o) => { runs.push([command, o.cwd]); return /^cat /.test(command) ? theHand.run(command, o) : { code: 0, out: '2026-12-29T02:00:00Z\naaaa1111\tdone\t2026-12-01T00:22\t-\tbilling fix\nbbbb2222\tdone\t2026-12-20T10:00\t-\tlanding page\ncccc3333\tworking\t2026-12-29T01:59\t-\tbilling', timedOut: false }; } };
     const jq = `date -u +%FT%TZ; jq -r '[(input_filename | split("/")[-2]), .state, .updatedAt[0:16], (if .worktreePath then "working-copy" else "-" end), .name] | @tsv' .claude/jobs/*/state.json`;
     const rm = 'claude rm aaaa1111; claude rm bbbb2222';
     const sdkK = { ...fake(async (text) => {
-      if (/clean up my sessions/.test(text)) { const read = (/^  (cat .*clean-up-sessions\.md)$/m.exec(text) || [])[1]; out.push(await tools.run_command({ command: read })); out.push(await tools.run_command({ command: jq })); out.push(await tools.run_command({ command: rm, ask: 'Remove 2 finished sessions that have been quiet for over a day, installer and timeline screen?' })); return '{"action": "run", "hand": "H1", "confident": true}'; }
+      if (/clean up my sessions/.test(text)) { const read = (/^  (cat .*clean-up-sessions\.md)$/m.exec(text) || [])[1]; out.push(await tools.run_command({ command: read })); out.push(await tools.run_command({ command: jq })); out.push(await tools.run_command({ command: rm, ask: 'Remove 2 finished sessions that have been quiet for over a day, billing fix and landing page?' })); return '{"action": "run", "hand": "H1", "confident": true}'; }
       return '{"action": "chat", "reply": "ok", "confident": true}';
     }) };
     const q0 = sdkK.query; sdkK.query = (a) => { tools = Object.fromEntries(a.options.mcpServers.brain.tools.map(t => [t.name, (x) => t.handler(x).then(r => r.content[0].text)])); return q0(a); };
@@ -391,7 +391,7 @@ const last = (sdk) => sdk.seen.got[sdk.seen.got.length - 1];
     ok('with the first thing said the agent is given the list of notes, each with the command that reads it, and the home folder', /\n\nKnow-how: notes on how a job is done on this Mac\. [^\n]*read the note first[^\n]*\n- clean-up-sessions: Cleaning up sessions: [^\n]+\n  cat \/[^\n]*\/pipe\/know-how\/clean-up-sessions\.md\n- deploy the site: Deploying the site: how the site goes live\n  cat '[^\n]*deploy the site\.md'\nThe home folder is \/[^\n]+\. run_command with no "where" runs there\.\n\n/.test(first) && !/tokens/.test(first), first);
     ok('it reads the note with its hand at once (a read), and gets the whole note', runs[0][0] === `cat ${path.join(shipped, 'clean-up-sessions.md')}` && /^Ran in .*: exit 0\.\n# Cleaning up sessions/.test(out[0]) && /What this cannot do yet/.test(out[0]) && !/left out\) …/.test(out[0]), out[0].slice(0, 200));
     ok('the read the note teaches runs at once in the home folder; the removal is NOT run, it is saved for one yes', runs.length === 2 && runs[1][0] === jq && runs[1][1] === require('node:os').homedir() && /^Ran in /.test(out[1]) && /^NOT run: "claude rm aaaa1111" is not known to only read, so it waits for the user's yes\. Saved as H1\./.test(out[2]), out[2]);
-    ok('the plan is ONE command for all of them, with the question that says how many and names them', p.action === 'run' && p.hand.command === rm && p.hand.dir === require('node:os').homedir() && /^Remove 2 finished sessions .*installer and timeline screen\?$/.test(p.hand.ask) && p.ran.length === 2, p.hand);
+    ok('the plan is ONE command for all of them, with the question that says how many and names them', p.action === 'run' && p.hand.command === rm && p.hand.dir === require('node:os').homedir() && /^Remove 2 finished sessions .*billing fix and landing page\?$/.test(p.hand.ask) && p.ran.length === 2, p.hand);
     await cK.understand('thanks', who, {}, folders);
     ok('the list is sent once, not with every thing said', !/Know-how/.test(last(sdkK)), last(sdkK));
     fs.writeFileSync(path.join(mine, 'release.md'), '# Releasing: tag, build, publish\n');
