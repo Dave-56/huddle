@@ -19,6 +19,7 @@ const mailbox = require('../pipe/mailbox');
 const team = require('../pipe/team');
 const brain = require('../pipe/brain');
 const chief = require('../pipe/chief');
+const hand = require('../pipe/hand');
 const projects = require('../pipe/projects');
 const answer = require('../pipe/answer');
 const cleanup = require('../pipe/cleanup');
@@ -1019,7 +1020,7 @@ const hear = (line) => { if (boss) boss.note(line); }; // something the brain di
 const brainLog = (o) => { dbg('chief', JSON.stringify(o)); if (!o.woke) lap.mark('brain');
   if (o.failed) fail(o.woke ? `brain (report on goal ${o.woke})` : 'brain', /SDK is not installed/.test(o.failed) ? 'its package is not installed → run: npm ci   (in the pipe folder), then restart Huddle. The backup step answers until then.' : o.failed);
   else if (o.woke) tell(`brain: report on goal ${o.woke}${o.opened?.length ? ` · read ${o.opened.join(', ')}` : ''} · ${secs(o.ms)}`); try { fs.appendFileSync(path.join(os.homedir(), 'Huddle', 'brain.log'), JSON.stringify({ at: new Date().toISOString(), ...o }) + '\n'); } catch {} };
-const theBoss = () => (boss = boss || chief.start({ log: (m) => dbg('chief', m), onRead: (w) => { if (thinking) toBubble({ t: 'state', status: w.kind === 'history' && w.name === 'your ChatGPT chats' ? 'Searching your ChatGPT chats…' : `Looking into ${fname(w.name)}…`, mode: 'live', hint: '' }); } }));
+const theBoss = () => (boss = boss || chief.start({ log: (m) => dbg('chief', m), onRead: (w) => { if (thinking) toBubble({ t: 'state', status: w.kind === 'command' ? 'Checking on your Mac…' : w.kind === 'history' && w.name === 'your ChatGPT chats' ? 'Searching your ChatGPT chats…' : `Looking into ${fname(w.name)}…`, mode: 'live', hint: '' }); } }));
 let thoughtBy = 'brain'; // who worked out the last thing you said, for the terminal: brain / backup step / old step
 // The plan in a few words. Names of sessions, never what was said.
 function planWords(p) {
@@ -1032,6 +1033,7 @@ function planWords(p) {
   if (p.action === 'huddle') return `group: ${p.members.map(n).join(', ')}`;
   if (p.action === 'new') return `new ${p.tool === 'codex' ? 'Codex' : 'Claude Code'} session${p.folder ? ` in ${p.folder.name}` : ''}`;
   if (p.action === 'start_goal') return `goal ${p.goal?.id || '?'}`;
+  if (p.action === 'run') return `command, waits for your yes: ${p.hand ? p.hand.command.slice(0, 120) : '?'}`;
   if (p.action === 'handoff') return `hand ${n(p.from)} over to Claude Code`;
   if (p.action === 'close') return 'you are done: stop listening';
   if (p.action === 'none') return 'not meant for Huddle, ignored';
@@ -1047,7 +1049,7 @@ async function think(said, who, now, places) {
   const t0 = Date.now();
   try {
     const p = await theBoss().understand(said, who, now, places);
-    brainLog({ said, action: p.action, goal: p.goal?.id, to: p.to?.name, reply: p.reply || undefined, message: p.action === 'chat' ? undefined : p.message, confident: p.confident, card: decision?.from, started: p.started > 50 ? p.started : undefined, keyless: keyless || undefined, opened: p.opened, chats: p.chats?.length ? p.chats : undefined, ms: p.ms, first: p.first ?? undefined, sentence: p.sentence ?? undefined, waited: Date.now() - t0 - p.ms }); // first / sentence: when the reply's first words and first whole sentence were written
+    brainLog({ said, action: p.action, goal: p.goal?.id, hand: p.hand?.command, ran: p.ran?.length ? p.ran : undefined, to: p.to?.name, reply: p.reply || undefined, message: p.action === 'chat' ? undefined : p.message, confident: p.confident, card: decision?.from, started: p.started > 50 ? p.started : undefined, keyless: keyless || undefined, opened: p.opened, chats: p.chats?.length ? p.chats : undefined, ms: p.ms, first: p.first ?? undefined, sentence: p.sentence ?? undefined, waited: Date.now() - t0 - p.ms }); // first / sentence: when the reply's first words and first whole sentence were written
     return p;
   } catch (e) {
     brainLog({ said, failed: e.message, ms: Date.now() - t0 });
@@ -1118,6 +1120,10 @@ async function act(said, ready = null) { // ready = the plan, when the streaming
     if (p.goal?.state === 'open') { toBubble({ t: 'state', status: 'Already started', mode: 'ok', hint: '' }); if (settings.speak) say('That one is already going.'); return hideBubble(3000); }
     toBubble({ t: 'state', status: "Couldn't find that plan", mode: 'err', hint: 'Say what you want done again.' }); if (settings.speak) say("I lost that plan. Tell me again what you want done."); return hideBubble(4000);
   }
+  if (p.action === 'run') { // a command the brain wants run that does more than read (pipe/hand.js): you see it and say yes first
+    if (p.hand) return confirm(p.hand.ask, () => runHand(p.hand), `${p.hand.ask}\n\n${p.hand.command}`);
+    toBubble({ t: 'state', status: "Couldn't find that command", mode: 'err', hint: 'Say what you want done again.' }); if (settings.speak) say('I lost that. Tell me again what you want done.'); return hideBubble(4000);
+  }
   if (p.action === 'handoff' && p.from && isChat(p.from)) return confirm(`Hand ${nameOf(p.from)} over to a new Claude Code, with everything done so far?`, () => handoff(p.from, p.message));
   if (p.action === 'forward' && p.from && p.to) return confirm(`Send ${nameOf(p.from)}'s latest answer to ${nameOf(p.to)}${p.note ? `, with "${p.note}"` : ''}?`, () => doForward(p.from, p.to, p.note));
   if (p.action === 'huddle' && p.members.length >= 2) {
@@ -1148,11 +1154,12 @@ function planLine(target, message) {
   const job = target.job ? ` Then ${nameOf(target.job.doer)} will ${lc(String(target.job.task).replace(/^(to\s+)/i, '').replace(/[.!?]+$/, ''))}, after you say yes.` : '';
   return `${who.slice(0, -1).join(', ')} and ${who[who.length - 1]} will talk it through: ${m}.${job} Go?`;
 }
-function confirm(line, run) {
+// written: what is on screen, when that is more than what is said (a command: the question is said, the command itself is shown).
+function confirm(line, run, written = line) {
   shown++;
-  pending = { kind: 'plan', line, run, at: Date.now() };
+  pending = { kind: 'plan', line: written.replace(/\s+/g, ' '), run, at: Date.now() };
   toBubble({ t: 'state', status: 'Is this right?', mode: 'send', hint: 'Hold ⌥: "yes", "no", or say it differently' });
-  toBubble({ t: 'partial', text: line });
+  toBubble({ t: 'partial', text: written });
   if (settings.speak) say(line, { max: 600, done: thenListen() });
   hideBubble(45000);
 }
@@ -1165,6 +1172,28 @@ function answerPending(ans, plan) {
     toBubble({ t: 'state', status: 'Okay, not started', mode: '', hint: '' }); return hideBubble(1500);
   }
   toBubble({ t: 'state', status: 'Nothing to answer', mode: 'err', hint: 'Say what you want done.' }); hideBubble(2500);
+}
+
+// Your yes to a command the brain proposed: Huddle runs it, says how it went, and tells the brain (which never ran it itself).
+// It says "Done" when the command ended well; whether the outcome is true is for the brain to check with a command that reads.
+const HAND_MS = 120000;
+let handBusy = false; // one command at a time
+async function runHand(h) {
+  if (handBusy) { toBubble({ t: 'state', status: 'Still on the last one', mode: 'err', hint: 'Ask again when it is done.' }); return hideBubble(3000); }
+  handBusy = true; shown++;
+  toBubble({ t: 'partial', text: h.command });
+  toBubble({ t: 'state', status: 'Doing it…', mode: 'live', hint: '' });
+  tell(`hand: running ${h.command.slice(0, 160)}   (in ${h.dir})`);
+  let r; try { r = await hand.run(h.command, { cwd: h.dir, timeout: HAND_MS }); } finally { handBusy = false; }
+  const good = r.code === 0 && !r.timedOut, lines = r.out.split('\n').map(l => l.trim()).filter(Boolean);
+  const why = r.timedOut ? `it was still going after ${Math.round(HAND_MS / 60000)} minutes, so I stopped it` : (lines.find(l => /error|fail|denied|not |cannot|can't|unable|refus|conflict/i.test(l)) || lines[0] || `it ended with code ${r.code}`).slice(0, 160);
+  hear(`The user said yes to "${h.ask}". Huddle ran \`${h.command}\` in ${h.dir}: ${good ? 'it ended well' : r.timedOut ? 'stopped, it took too long' : `it FAILED (exit ${r.code})`}. It printed: ${r.out.slice(-1200) || '(nothing)'}`);
+  dbg('hand', JSON.stringify({ command: h.command, dir: h.dir, code: r.code, timedOut: r.timedOut, ms: r.ms, out: r.out.slice(-600) }));
+  if (good) tell(`hand: done · ${secs(r.ms)}`); else fail('hand', why);
+  toBubble({ t: 'partial', text: '' });
+  toBubble({ t: 'state', status: good ? 'Done' : "That didn't work", mode: good ? 'ok' : 'err', hint: good ? (lines[lines.length - 1] || '').slice(0, 160) : why });
+  if (settings.speak) say(good ? 'Done.' : `That didn't work: ${why}.`, { done: thenListen() });
+  hideBubble(good ? 3000 : 7000);
 }
 
 // Hand a ChatGPT chat / Dot over to Claude Code: read the whole chat, write it to a file, and open Claude Code in Terminal on it.
