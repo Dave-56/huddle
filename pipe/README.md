@@ -143,6 +143,7 @@ One long-lived Claude agent (Claude Agent SDK) that hears everything you say and
 - **It keeps the thread across a restart.** The last 8 things you said and what it made of them (none older than two hours) are kept in `~/Huddle/thread.json`. A new agent (after a restart of Huddle, an error, or the time limit) is given them, and the open goals, with the first thing you say.
 - It runs the `claude` already installed and signed in on this Mac (`pipe/.npmrc` leaves the SDK's own copy out). Sonnet; `HUDDLE_CHIEF_MODEL` changes it.
 - **Woken with nobody speaking** (`happened(lines, …)`): when something happens in a goal, the same agent is told what, reads what it needs, writes the record, and returns words for you ("chat") or nothing ("none"). The caller carries out no other move from a wake-up.
+- **An instruction it passes to a session is an errand it owns** until the outcome is true (`errands.js`, below): the "ask" move carries `"errand": true`, and it is woken with the session's answer.
 - It goes wrong or takes over 45 s: the caller gets an error, that agent is let go, and the next thing you say starts a new one, which is given the kept thread and the goals.
 
 `node chief.js "what is billing about?" "tell it yes"` asks it from a terminal and prints the plans; nothing is carried out.
@@ -178,6 +179,24 @@ Something you ask Huddle to see through ("make sure these 21 items get closed") 
 - "Job" already means three other things in Huddle (a group room's task, Claude Code's background job, a card kind), so this is a goal.
 
 `node goals.js` prints the open goals. Tests: `node goals-test.js` (throwaway folder), `node chief-test.js`, and `menubar/goal-test.js` (the real app, a made-up `claude`).
+
+## Errands (`errands.js`)
+
+You tell Huddle to have a session DO something ("tell billing to merge its pull request"). The session answering is not the job being done, so Huddle keeps the errand open until the brain has seen that what you wanted is true, or has told you why it is not.
+
+- **The brain marks it.** An instruction with an outcome comes back as the usual "ask" (or "new") move with `"errand": true`. A plain question to a session ("ask billing what port it uses") does not, and behaves as before.
+- **No new record.** The errand is one more field on the message's own mailbox record (`~/Huddle/pipe/msgs`): your words, `open` / `done` / `told` / `dropped`, and the events already dealt with. That record is already on disk, already has the session and the words that went out, and outlives a restart. Closed, it is only a few words on a record that was kept anyway; nobody closed it in a day, it is dropped.
+- **The wake-up.** `check(message, world)` is read-only and is called by the app every 5 s (`menubar/main.js` `tickErrands`). The session's answer is the first event. It is not read out: the brain is woken with your words, what was sent and what the session said (`chief.happened`, the same wake as goals and the check after a command). It looks for itself (a command that only reads, or `read_session`) and returns one or two spoken sentences and `"outcome"`:
+  - `done`: it saw that it is true ("Merged: pull request 26 is in main."). Believed only when it really looked (a read, or the session opened). The errand closes.
+  - `not done` (or nothing): why, and what it would do next ("It could not merge: the branch is behind main. I can merge it myself if you say so."). You were told, so the errand closes, and its row stays under NEEDS YOU until you open it.
+  - `working`: the session is still at it. The errand stays open, and when that session ends another turn (seen in its own conversation on disk, as goals do) the brain is woken again. A later turn that changes nothing is not said. Six events at most.
+- **Woken, the brain only speaks.** Only its words are used. A message, a new session or a command it returns instead is dropped, and a command that needs a yes is never run by its tool. When its next step needs a yes it says so, and you answer aloud as always.
+- **Never silence.** No brain, an error, more than 60 seconds, "done" without having looked, or no words: the session's answer is read out as before ("billing says: …") and the errand closes.
+- **Never twice.** An event is marked told on the record together with the line to say; the line is taken off the record as it is spoken. A restart in between loses nothing and repeats nothing.
+- An answer that ends on a choice is left to the question Huddle already asks. A newer errand to the same session replaces the older one.
+- **A send that fails** (any message of yours to a session, errand or not) was only shown ("Didn't send"). It is now also said once: "I could not get your message to billing.", with the reason when the reason is a plain sentence.
+
+Tests: `node errands-test.js`, `node chief-test.js` (part 14), and `menubar/errand-test.js` (the real app, a made-up `claude` and `gh`; run twice with the same HOME, the second run is the restart).
 
 ## Cleaning up a finished session (`cleanup.js`)
 
