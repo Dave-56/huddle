@@ -204,6 +204,24 @@ Hold ⌥ once and say something. From then on one mic is open: Huddle answers, y
 - Checks: `hands-free-test.js` (the real app, a made-up mic, Gemini, speaker and brain) and `node ../pipe/live-listen-test.js` (offline). Checked with real Gemini calls 12-28, a clip fed in as the mic, no sound: "Yes." and a sentence were heard whole, about 1 s after the words ended; silence and noise gave nothing.
 - **Not yet tried with a real voice on real speakers.**
 
+## After a message is sent
+
+- **Hands-free:** when your message has gone to a session, Huddle says "Sent to (name)." and only the wave shows; no "Sent" line is written. With hold ⌥ and hands-free off, the short "Sent" line shows as before.
+- **The reply:** an answer to something sent through Huddle's mailbox was already read out (`announce` in `main.js`). An answer handed straight to a session that was waiting on a question left no record, so nothing came back. Now `after.js` watches that session: once it has stopped working and its latest message is a new one, seen unchanged on two looks, Huddle says "(name) says: …". Given up after 30 minutes of nothing. Terminal: `told you: sent to …`, `… replied (N chars)`.
+- **Limits:** the reply is said when nothing else is going on (not while you talk, Huddle talks, or the panel is open). A session that answers and keeps working is read out only when it stops. Not tried in a real conversation yet.
+- Tests: `node after-test.js` (no app), `hands-free-test.js` part 12b.
+
+## The brain is started before you speak
+
+The brain's agent (a `claude` process, `pipe/chief.js`) used to start with the first thing you said, so that first sentence waited for it. Now it is started two seconds after Huddle starts, and again whenever you begin to talk and it is not running (after an error or a timeout). Nothing is sent to it: no Claude call is made by starting it.
+
+- `~/Huddle/brain.log` has `started` on a turn that still waited for the agent (milliseconds; left out under 50). The terminal's brain line says it too.
+- **Measured 12-28:** in real use the first turn after a start took a median 5.3 s (10 turns) and later turns 1.7 s (24 turns, no session read). In a benchmark with made-up sessions, a first turn took about 2.1 s started cold and about 1.7 s started ahead (4 each); later turns about 1.2 s. So starting ahead is worth about 0.4 s there.
+- **Not explained, not yet measured in real use:** why the real first turn is some 3 s slower than the benchmark's. If that time is the agent starting, `started` will show it and this removes it; if not, the first turn will still be slow and `started` will be near 0.
+- The first turn is still slower than later ones (about 0.5 s in the benchmark): it carries the whole session list and nothing of it is cached yet.
+- Also measured 12-28, 60 matched turns each: Haiku in place of Sonnet as the brain was not faster (median 1.28 s against 1.07 s) and made 2 wrong moves in 60 against none.
+- Test: `node ../pipe/chief-test.js` part 13 (a stand-in for Claude: started once, nothing said to it, no second agent when you speak while it starts, never throws).
+
 ## How long until Huddle answers
 
 Each spoken answer gets one `answer timing` line in `~/Huddle/huddle.log` and one `timing:` line in the terminal: how long from the end of your speech to Huddle's first sound, and where the time went. It only reads the clock; nothing about when Huddle listens, thinks or speaks depends on it (`lap.js`).

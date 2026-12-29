@@ -248,10 +248,31 @@ const canAnswer = (s) => !!(s && s.blocked && s.jobId);
 const waitKey = (id, s) => `s:${id}:${s.since}`;
 const closeKey = (id, s) => closed.sessionKey(id, s); // what × closes it under: the question itself, so the same question does not come back when the session's status is written again
 const answered = new Set(); // questions whose answer is on its way: they leave the panel and the count at once
+// Your message went. Hands-free you are listening, not looking: Huddle SAYS so and only the wave shows. Otherwise the
+// short "Sent" line shows as before.
+function sentLine(who, show) {
+  tell(`told you: sent to ${who}`);
+  if (call.active && settings.speak) { say(`Sent to ${who}.`); return hideBubble(1500); }
+  show();
+}
+// What a session says after your answer went straight to it (after.js): said like any other answer. Checked on the beat.
+const later = require('./after')({ answerOf: (id) => sessions.lastAnswer(id), stateOf: (id) => sessions.list({ all: true }).find(x => x.id === id)?.state });
+function tickAfter() {
+  if (!later.waiting().length || !quiet() || speakingNow || Date.now() < holdUntil) return;
+  const r = later.due()[0]; if (!r) return;
+  const who = short1(r.name);
+  last = { id: r.id, name: r.name, at: Date.now(), reply: r.reply };
+  heard = { id: r.id, name: r.name, say: '', reply: r.reply, at: Date.now() }; // for "more"
+  tell(`${r.name} replied (${r.reply.length} chars)`); trace('reply after answer', { chars: r.reply.length });
+  if (!settings.speak) { if (!process.env.HUDDLE_DEV) new Notification({ title: `${who} answered`, body: r.reply.replace(/\s+/g, ' ').slice(0, 220) }).show(); return; }
+  talking = true; working = null;
+  if (!call.active) showWork({ color: WHITE, status: 'Speaking', tag: who, strength: 0.6, force: true });
+  say(`${who} says: ${r.reply}`, { done: () => { talking = false; hideBubble(200); } });
+}
 function answerSession(id, s, text) {
   const key = waitKey(id, s), ck = closeKey(id, s), who = fname(s.name || 'it');
   answered.add(key); aside.delete(ck);
-  showWork({ color: SESSION_COLORS[0], status: `Sending your answer to ${who}`, tag: `You → ${who}`, strength: 0.45, force: true });
+  if (!call.active) showWork({ color: SESSION_COLORS[0], status: `Sending your answer to ${who}`, tag: `You → ${who}`, strength: 0.45, force: true });
   answer.answerJob({ id, jobId: s.jobId, pid: s.pid }, text).then((r) => {
     dbg('answered', JSON.stringify({ session: s.name, job: s.jobId, queued: !!r.queued })); tell(`answer ${r.queued ? 'waiting in Terminal for' : 'sent →'} ${s.name}`);
     if (r.queued) { // a home-folder session: Claude Code starts it only in a terminal window, after you say Yes there. Open that window; your answer is already on the session.
@@ -261,7 +282,8 @@ function answerSession(id, s, text) {
       if (settings.speak) say(`${who} lives in your home folder, so Claude Code asks you first. I opened it in Terminal. Choose Yes there and it gets your answer.`);
       return;
     }
-    showWork({ color: GREEN, status: `Sent. ${who} is on it.`, tag: `You → ${who}`, still: true, force: true }); hideBubble(1800);
+    later.sent(id, s.name || who);
+    sentLine(who, () => { showWork({ color: GREEN, status: `Sent. ${who} is on it.`, tag: `You → ${who}`, still: true, force: true }); hideBubble(1800); });
   }).catch(e => {
     fail('answer', e.message);
     answered.delete(key); aside.add(ck); // back under NEEDS YOU, without popping up again
@@ -721,7 +743,7 @@ function openTurn() {
       t.started = true; t.at = call.heardAt = Date.now(); keyless = true; shown++;
       listening = t.handle = { stop: () => t.lv.stop() }; // ⌥ let go, Esc, a click: what you said so far is handed over (and dropped if it was a cancel)
       if (decision) decision.at = Date.now();
-      trace('you started', micState()); callWave();
+      trace('you started', micState()); callWave(); warmBrain();
     },
     onPartial(text) { if (mine()) toBubble({ t: 'partial', text }); },
     onHeard(text, ms) {
@@ -1015,13 +1037,17 @@ function planWords(p) {
   if (p.action === 'none') return 'not meant for Huddle, ignored';
   return String(p.action);
 }
+// Start the brain's agent before you have said anything, so your first sentence does not wait for it to start: when
+// Huddle starts, and again each time you begin to talk (after an error the old agent is gone). No Claude call is made.
+// brain.log then has "started": how long a turn still waited for the agent (about 0 when this worked).
+function warmBrain() { if (!brainOn() || process.env.HUDDLE_DEV || process.env.HUDDLE_SNAPSHOT || process.env.HUDDLE_SELFTEST) return; try { theBoss().warm?.(); } catch (e) { dbg('warm', e.message); } }
 async function think(said, who, now, places) {
   thoughtBy = brainOn() ? 'brain' : 'old step';
   if (!brainOn()) return brain.understand(said, who, now, places);
   const t0 = Date.now();
   try {
     const p = await theBoss().understand(said, who, now, places);
-    brainLog({ said, action: p.action, goal: p.goal?.id, to: p.to?.name, reply: p.reply || undefined, message: p.action === 'chat' ? undefined : p.message, confident: p.confident, card: decision?.from, keyless: keyless || undefined, opened: p.opened, chats: p.chats?.length ? p.chats : undefined, ms: p.ms, first: p.first ?? undefined, sentence: p.sentence ?? undefined, waited: Date.now() - t0 - p.ms }); // first / sentence: when the reply's first words and first whole sentence were written
+    brainLog({ said, action: p.action, goal: p.goal?.id, to: p.to?.name, reply: p.reply || undefined, message: p.action === 'chat' ? undefined : p.message, confident: p.confident, card: decision?.from, started: p.started > 50 ? p.started : undefined, keyless: keyless || undefined, opened: p.opened, chats: p.chats?.length ? p.chats : undefined, ms: p.ms, first: p.first ?? undefined, sentence: p.sentence ?? undefined, waited: Date.now() - t0 - p.ms }); // first / sentence: when the reply's first words and first whole sentence were written
     return p;
   } catch (e) {
     brainLog({ said, failed: e.message, ms: Date.now() - t0 });
@@ -1052,7 +1078,7 @@ async function act(said, ready = null) { // ready = the plan, when the streaming
   }
   if (my !== routing) return;
   dbg('plan', JSON.stringify({ said, action: p.action, goal: p.goal?.id, from: p.from?.name, to: p.to?.name, members: p.members.map(x => x.name), job: p.job && { doer: p.job.doer.name, task: p.job.task }, answer: p.answer?.kind, confident: p.confident, q: p.question }));
-  tell(`${ready ? 'gemini' : thoughtBy}: ${planWords(p)}${p.opened?.length ? ` · read ${p.opened.join(', ')}` : ''}${p.ms ? ` · ${secs(p.ms)}` : ''}`);
+  tell(`${ready ? 'gemini' : thoughtBy}: ${planWords(p)}${p.opened?.length ? ` · read ${p.opened.join(', ')}` : ''}${p.ms ? ` · ${secs(p.ms)}` : ''}${p.started > 50 ? ` (${secs(p.started)} of it starting the brain)` : ''}`);
   if (p.action === 'close') { if (call.active) return endCall('you said so'); toBubble({ t: 'state', status: 'Closed', mode: '', hint: '' }); return hideBubble(1500); }
   if (p.action === 'none') { toBubble({ t: 'partial', text: '' }); if (!call.active) hideBubble(0); return; } // not said to Huddle (someone else in the room): nothing happens
   if (decision && p.action === 'cancel') return putAside();
@@ -1197,14 +1223,15 @@ ${t.text}
 }
 function countdownSend(target, message, { going = `Sending to ${fname(target.name)}…`, gone = `Sent. ${fname(target.name)} is on it.`, delay = 1600 } = {}) {
   const DELAY = delay;
-  toBubble({ t: 'target', name: target.name });
-  if (!DELAY) { sendTo(target, message); toBubble({ t: 'state', status: gone, mode: 'ok', hint: '' }); return hideBubble(1500); }
+  if (!call.active) toBubble({ t: 'target', name: target.name });
+  const answers = !!(target.id && canAnswer(sessions.waiting().get(target.id))); // it goes as the answer to its question: answerSession says "sent" once it really has
+  const done = (ms) => { if (!answers) sentLine(fname(target.name), () => { toBubble({ t: 'state', status: gone, mode: 'ok', hint: '' }); hideBubble(ms); }); };
+  if (!DELAY) { sendTo(target, message); return done(1500); }
   toBubble({ t: 'state', status: going, mode: 'send', countdown: DELAY, hint: '' });
   pendingSend = setTimeout(() => {
     pendingSend = null;
     sendTo(target, message);
-    toBubble({ t: 'state', status: gone, mode: 'ok', hint: '' });
-    hideBubble(700);
+    done(700);
   }, DELAY);
 }
 function typeIntoChat(chat, text) {
@@ -1294,6 +1321,7 @@ function watchOption() { // may be called again (onboarding's "Check again"): a 
       if (ev.t === 'ready' && 'access' in ev) keys.access = !!ev.access;
       if (ev.t === 'error' && ev.msg === 'permission') keys.access = false;
       if (['down', 'up', 'cancel', 'ready', 'error'].includes(ev.t)) trace('key ' + ev.t, ev.t === 'ready' || ev.t === 'error' ? { access: ev.access, msg: ev.msg } : {});
+      if (ev.t === 'down') warmBrain();
       if (ev.t === 'down') { optDown = true; if (call.active && mic) { if (speakingNow) { voice.stopSaying(); talking = false; } continue; } /* hands-free: you are already heard (⌥ stops Huddle talking; letting go sends at once) */ try { startVoice({ hold: true }); } catch (e) { trace('mic crashed', { msg: String(e.stack || e).slice(0, 600) }); throw e; } }
       if (ev.t === 'up') keyUpAt = Date.now();
       if (ev.t === 'up' || ev.t === 'cancel') { optDown = false; if (onOptUp) { const f = onOptUp; onOptUp = null; if (ev.t === 'up') f(); continue; } }
@@ -1425,6 +1453,7 @@ app.whenReady().then(() => {
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   bubble = new BrowserWindow({ ...common, width: BW, height: BH, focusable: false, webPreferences: { preload: path.join(__dirname, 'bubble-preload.js'), contextIsolation: true } });
   startSpeaker();
+  setTimeout(warmBrain, 2000); // a moment after the windows are up, so starting Huddle itself is not slowed
   bubble.loadFile('bubble.html');
   bubble.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   if (process.env.HUDDLE_SNAPSHOT) { // dev only: render the dropdown (or bubble) to a PNG and quit
@@ -1461,7 +1490,7 @@ app.whenReady().then(() => {
   // A Claude.ai / Dot answer Huddle was waiting on when it quit can't be picked up again: don't leave it "Working" forever.
   for (const m of mailbox.all()) if (m.chatJob && m.status === 'waking') mailbox.update(m.id, { status: 'failed', error: `Huddle restarted while ${m.to.name} was answering. Check the chat.` });
   // The heartbeat. On quit the windows are destroyed a moment before the app goes: a tick in that gap must not touch them.
-  const beat = setInterval(() => { if (win.isDestroyed()) return; announce(); tickDecide(); tickWork(); tickGoals(); runChatGPT(); if (win.isVisible()) win.webContents.send('tick'); }, 1500);
+  const beat = setInterval(() => { if (win.isDestroyed()) return; announce(); tickDecide(); tickAfter(); tickWork(); tickGoals(); runChatGPT(); if (win.isVisible()) win.webContents.send('tick'); }, 1500);
   app.on('will-quit', () => clearInterval(beat));
 });
 // A Claude Code session asked ChatGPT (huddle_chatgpt): run it here, where Huddle has the Automation grant for Comet.

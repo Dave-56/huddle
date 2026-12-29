@@ -225,6 +225,37 @@ const last = (sdk) => sdk.seen.got[sdk.seen.got.length - 1];
     ok('nothing is handed over for a plan that is not Huddle\'s own answer', p12.action === 'ask' && heard12.length === 0 && p12.first === null);
     c11.close(); c12.close();
   }
+  // 13. started ahead of time (warm): the first thing said does not wait for the agent to start
+  {
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    const slow = (sdk, ms) => ({ ...sdk, seen: sdk.seen, tool: (...a) => { const t = Date.now(); while (Date.now() - t < ms) {} return sdk.tool(...a); } }); // starting takes a moment (the first tool is where it shows)
+    const said = async () => '{"action": "chat", "reply": "ok", "confident": true}';
+    let sdk = fake(said), logs = [], c = chief.start({ sdk: slow(sdk, 60), read: () => null, log: (m) => logs.push(m) });
+    let p = await c.understand('hello', who, {}, folders);
+    ok('not started ahead: the first thing said waits for the agent to start, and says how long', sdk.seen.started === 1 && p.started >= 50, p.started);
+    p = await c.understand('again', who, {}, folders);
+    ok('the next one waits for nothing', p.started < 20 && sdk.seen.started === 1, p.started);
+    c.close();
+    sdk = fake(said); logs = []; c = chief.start({ sdk: slow(sdk, 60), read: () => null, log: (m) => logs.push(m) });
+    c.warm(); await sleep(120);
+    ok('warm(): the agent is started, and nothing is said to it (no Claude call)', sdk.seen.started === 1 && sdk.seen.got.length === 0 && logs.includes('warm: the agent is started'), { started: sdk.seen.started, got: sdk.seen.got.length, logs });
+    p = await c.understand('hello', who, {}, folders);
+    ok('the first thing said then goes to that same agent, with no wait, and still gets the whole list', sdk.seen.started === 1 && p.started < 20 && p.reply === 'ok' && /Sessions and chats:\nS1\. /.test(sdk.seen.got[0]), { started: sdk.seen.started, wait: p.started });
+    c.warm(); c.warm(); await sleep(20);
+    ok('warm() again while it is running starts nothing', sdk.seen.started === 1);
+    c.close();
+    sdk = fake(said); c = chief.start({ sdk: slow(sdk, 60), read: () => null });
+    c.warm(); p = await c.understand('at once', who, {}, folders); // said while it is still starting
+    ok('said while it is still starting: one agent, not two', sdk.seen.started === 1 && p.reply === 'ok', sdk.seen.started);
+    c.close(); c.warm(); await sleep(120);
+    ok('after it was let go, warm() starts a new one', sdk.seen.started === 2);
+    c.close();
+    const bad = chief.start({ sdk: { tool() { throw new Error('no SDK here'); }, createSdkMcpServer: (o) => o, query() {} }, read: () => null, log: (m) => logs.push(m) });
+    let threw = null; try { bad.warm(); await sleep(30); } catch (e) { threw = e; }
+    ok('warm() never throws: the reason is logged', !threw && logs.some(l => l === 'warm: no SDK here'), logs.slice(-2));
+    let err = null; try { await bad.understand('hello', who, {}, folders); } catch (e) { err = e; }
+    ok('and the first thing said meets the same failure, as before', !!err && /no SDK here/.test(err.message), err && err.message);
+  }
   require('node:fs').rmSync(HOME, { recursive: true, force: true });
 
   console.log(`\n${n} checks passed`);

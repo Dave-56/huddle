@@ -211,6 +211,9 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
     if (w) { clearTimeout(w.timer); err ? w.reject(err) : w.resolve(text); }
     if (err) reset();
   }
+  // The agent, started once. Called before the first thing you say (warm) and by that first thing: both get the same one.
+  let opening = null;
+  const ready = () => (q ? Promise.resolve() : (opening = opening || open().finally(() => { opening = null; })));
   // Let the agent go. The next thing you say starts a new one, which gets the whole list again.
   function reset() {
     const old = q; q = null; inbox = []; labels = new Map(); order = []; folders = []; notes = []; found.length = 0; goalsWas = null;
@@ -284,6 +287,10 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
     // Something happened that it did not hear itself (a request the old step handled, a send that failed).
     // It is told with the next thing you say: no Claude call of its own.
     note(line) { notes.push(String(line).replace(/\s+/g, ' ').slice(0, 300)); if (notes.length > NOTES) notes.shift(); },
+    // Start the agent now, before anything is said, so the first thing you say does not wait for it to start (measured
+    // 12-28: the first turn after a start took a median 5.3 s, later ones 1.7 s). Nothing is sent to it: no Claude call.
+    // Never throws; a failure is met again, and reported, by the first thing you say.
+    warm() { ready().then(() => log('warm: the agent is started'), (e) => log(`warm: ${e.message}`)); },
     busy: () => !!waiting,
     close: reset,
   };
@@ -301,7 +308,7 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
       const run = async () => {
         const t0 = Date.now(); opened = []; chatsRead = [];
         try {
-          if (!q) await open();
+          await ready(); const started = Date.now() - t0; // how long this turn waited for the agent to start (about 0 when it was started ahead: warm)
           let first = null, sentence = null; // when the reply's first words, and its first whole sentence, were there
           const onText = (text) => {
             const f = soFar(text); if (!f || f.action !== 'chat' || !f.reply) return;
@@ -311,7 +318,7 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
           };
           const p = plan(await ask(message(tail, who, now, projects), timeout, onText), woken ? '' : said);
           keep(said, p);
-          return { ...p, opened: [...opened], chats: [...chatsRead], ms: Date.now() - t0, first, sentence }; // chats: the ChatGPT chats it read for this plan
+          return { ...p, opened: [...opened], chats: [...chatsRead], ms: Date.now() - t0, first, sentence, started }; // chats: the ChatGPT chats it read for this plan
         } catch (e) { reset(); throw e; }
       };
       return (chain = chain.then(run, run));
