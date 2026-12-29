@@ -40,6 +40,22 @@ async function stub() {
   const a = path.join(tmp, 'proj a'), b = path.join(tmp, 'proj-b'); fs.mkdirSync(a); fs.mkdirSync(b);
   seed('11111111-aaaa-4aaa-8aaa-111111111111', a, 'Pricing page copy', [['me', 'Remember this codeword: '], ['me', 'KIWI-42'], ['grok', 'Got '], ['grok', 'it.']]);
   seed('22222222-bbbb-4bbb-8bbb-222222222222', b, 'Billing webhooks', [['me', 'hello'], ['grok', 'Hi.']]);
+  // waiting on you (pipe/asks.js): lines the way Grok's guide says it writes them ({ timestamp, method, params: { update } }).
+  const up = (update, t = Math.floor(Date.now() / 1000) - 600) => JSON.stringify({ timestamp: t, timestamp_us: t * 1e6, method: 'session/update', params: { sessionId: 'x', update } });
+  const me = (text) => up({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text } }), it = (text) => up({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
+  const asksYou = (id, extra = {}) => up({ sessionUpdate: 'tool_call', toolCallId: id, title: 'Ask', kind: 'other', status: 'in_progress', toolName: 'ask_user_question', rawInput: { questions: [{ question: 'Red or blue for the banner?', options: [{ label: 'Red' }, { label: 'Blue' }] }] }, ...extra });
+  const raw = (n, title, lines, { fresh = false } = {}) => { const id = `33333333-cccc-4ccc-8ccc-0000000000${n}`, dir = seed(id, a, title, []); fs.writeFileSync(path.join(dir, 'updates.jsonl'), lines.join('\n') + '\n');
+    const at = new Date(Date.now() - (fresh ? 0 : 10 * 60000)); for (const f of fs.readdirSync(dir)) fs.utimesSync(path.join(dir, f), at, at); return id; };
+  const W = {
+    asks: raw('01', 'Banner color', [me('make the banner'), it('One thing first.'), asksYou('t1')]),
+    picked: raw('02', 'Banner picked', [me('make the banner'), asksYou('t2'), up({ sessionUpdate: 'tool_call_update', toolCallId: 't2', status: 'completed', rawOutput: { answers: ['Blue'] } }), it('Blue it is.')]),
+    timedOut: raw('03', 'Banner timed out', [me('make the banner'), asksYou('t3'), up({ sessionUpdate: 'tool_call_update', toolCallId: 't3', status: 'failed' })]),
+    late: raw('04', 'Banner late input', [me('make the banner'), up({ sessionUpdate: 'tool_call', toolCallId: 't4', title: 'AskQuestion', kind: 'other', status: 'pending' }), up({ sessionUpdate: 'tool_call_update', toolCallId: 't4', status: 'in_progress', rawInput: { question: 'Which font?' } })]),
+    ends: raw('05', 'Deploy check', [me('build it'), it('Built and the tests pass.\n\n'), it('Should I deploy it to production now?')]),
+    other: raw('06', 'Reading files', [me('look around'), up({ sessionUpdate: 'tool_call', toolCallId: 't6', title: 'Read', kind: 'read', status: 'in_progress', toolName: 'read_file', rawInput: { path: 'a.js' } })]),
+    busy: raw('07', 'Still writing', [me('build it'), it('Should I deploy it to production now?')], { fresh: true }),
+    mine: raw('08', 'My own question', [me('build it'), it('Built.'), me('did it pass?')]),
+  };
   fakeGrok(ANSWERS);
 
   // 1. Listing: both show in Huddle's one session list, named, source "grok", with topic + last answer + folder.
@@ -52,6 +68,18 @@ async function stub() {
   assert.equal(sessions.resolve('pricing page').match?.id, s.id, 'found by name');
   assert.equal(sessions.rename(s.id, 'x'), false, 'Grok sessions are not renamed from outside');
   console.log('ok listed: Grok sessions in the list with name, topic, last answer, source grok');
+
+  // 1a. Waiting on you: the same state, words and list a Claude Code session gets.
+  const row = (id) => list.find(x => x.id === id), waits = sessions.waiting();
+  assert.equal(row(W.asks).state, 'waiting'); assert.equal(row(W.asks).needs, 'Red or blue for the banner?', 'the question it asked with its own tool, word for word');
+  assert.deepEqual({ ...waits.get(W.asks), since: 0 }, { pid: null, jobId: null, since: 0, name: 'Banner color', cwd: a, headless: false, state: 'waiting', needs: 'Red or blue for the banner?', blocked: false, asked: true, source: 'grok' }, 'in sessions.waiting(); the question sits in Grok\'s own window');
+  assert.equal(row(W.picked).state, 'asleep', 'you picked: no longer waiting'); assert.equal(row(W.timedOut).state, 'asleep', 'Grok gave up on the question');
+  assert.equal(waits.get(W.late).needs, 'Which font?', 'the question can arrive after the call is announced');
+  assert.equal(waits.get(W.ends).needs, 'Should I deploy it to production now?', 'an answer that ends on a question'); assert.equal(waits.get(W.ends).blocked, true, 'its turn is over: a message answers it');
+  assert.equal(row(W.other).state, 'asleep', 'any other tool call is not a question'); assert.equal(row(W.busy).state, 'working', 'still writing: not yet');
+  assert.equal(row(W.mine).state, 'asleep', 'your own question is not its question');
+  assert.deepEqual([...waits.keys()].sort(), [W.asks, W.late, W.ends].sort(), 'and nobody else waits');
+  console.log('ok waiting: a Grok session that asked a question (its ask tool, or the end of its answer) is waiting on you, with the question');
 
   // 2. Outbound: the pipe, started by Grok (it says who it is when it connects) in proj-b, asks the session in "proj a".
   const client = new Client({ name: 'grok-build', version: '0' });

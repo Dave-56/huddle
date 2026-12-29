@@ -133,6 +133,7 @@ function sendTo(target, text) {
   // A background session stopped on a question: your words are its answer, handed to the session itself (never a copy).
   const w = t.id ? sessions.waiting().get(t.id) : null;
   if (canAnswer(w)) { answerSession(t.id, w, text); return { id: null, to: { id: t.id, name: t.name } }; }
+  if (canTell(w)) { answered.add(waitKey(t.id, w)); aside.delete(closeKey(t.id, w)); } // a Codex or Grok session whose turn ended on a question: this message is its answer, so it leaves NEEDS YOU now
   const m = mailbox.create({ from: ME, to: { id: t.id, name: t.name, cwd: t.cwd, ...(['grok', 'codex'].includes(t.source) && { source: t.source }) }, text });
   deliverNow(m);
   tell(`sent → ${t.name}`);
@@ -204,8 +205,8 @@ function updateGlance() {
 // ---- what needs you: one thing an agent needs from you. Nothing pops up for it. ----
 // It shows under NEEDS YOU in the list and as the words beside the menu bar icon. Open its row and hold ⌥ to answer it.
 // Four kinds: a group waiting for your yes, an answer that ended on a choice (pipe/decide.js), a background session stopped
-// on a question (your words are handed to that session: pipe/answer.js), and a session stopped on a prompt in its own
-// window (Huddle can't answer that one: open the session). Only an answer to something YOU asked from Huddle is said aloud.
+// on a question (your words are handed to that session: pipe/answer.js; a Codex or Grok one gets them as a message), and a
+// session stopped on a prompt in its own window (Huddle can't answer that one: open the session). Only an answer to something YOU asked from Huddle is said aloud.
 let decision = null;       // the question your next words answer: { key, kind, id, from, title, choices: [{ label, done?, more?, run }], change?, at }
 let thinking = false;      // Claude is working out what you just said
 let optDown = false, onOptUp = null;
@@ -245,6 +246,8 @@ function factsFor(key, id, s) {
 }
 // A background session stopped on a question can be answered from here; a prompt in a session's own window cannot.
 const canAnswer = (s) => !!(s && s.blocked && s.jobId);
+// A Codex or Grok session whose turn ended on a question holds no job: a plain message to it is the answer (it is woken with it).
+const canTell = (s) => !!(s && s.blocked && !s.jobId && s.source);
 const waitKey = (id, s) => `s:${id}:${s.since}`;
 const closeKey = (id, s) => closed.sessionKey(id, s); // what × closes it under: the question itself, so the same question does not come back when the session's status is written again
 const answered = new Set(); // questions whose answer is on its way: they leave the panel and the count at once
@@ -271,6 +274,7 @@ function tickAfter() {
 }
 function answerSession(id, s, text) {
   const key = waitKey(id, s), ck = closeKey(id, s), who = fname(s.name || 'it');
+  if (canTell(s)) { sendTo({ id, name: s.name, cwd: s.cwd, source: s.source }, text); return sentLine(who, () => { showWork({ color: GREEN, status: `Sent. ${who} is on it.`, tag: `You → ${who}`, still: true, force: true }); hideBubble(1800); }); }
   answered.add(key); aside.delete(ck);
   if (!call.active) showWork({ color: SESSION_COLORS[0], status: `Sending your answer to ${who}`, tag: `You → ${who}`, strength: 0.45, force: true });
   answer.answerJob({ id, jobId: s.jobId, pid: s.pid }, text).then((r) => {
@@ -294,9 +298,10 @@ function answerSession(id, s, text) {
 function decisionForSession(id, s) {
   const key = waitKey(id, s), f = factsFor(key, id, s), open = { label: 'Open', run: () => openSession(id).catch(e => fail('open', e.message)) };
   // Its question, and your answer in your own words: typed in the box on the panel, or said. Open is not an answer, so it is a small link beside × (choice 1 = Open, for ⌥1 and "open it").
-  if (canAnswer(s)) return { key, ck: closeKey(id, s), kind: 'job', id, from: s.name, who: { src: 'claude code', name: s.name, dir: f.dir, since: s.since }, title: dctx.clip(plainText(s.needs), 260), body: '', ctx: dctx.rows(f.ctx, f), choices: [open], open: 1 };
+  const src = s.source || 'claude code';
+  if (canAnswer(s) || canTell(s)) return { key, ck: closeKey(id, s), kind: 'job', id, from: s.name, who: { src, name: s.name, dir: f.dir, since: s.since }, title: dctx.clip(plainText(s.needs), 260), body: '', ctx: dctx.rows(f.ctx, f), choices: [open], open: 1 };
   // Its own question is the headline when it wrote one down; a permission prompt's isn't on disk, so that one says what it is.
-  return { key, ck: closeKey(id, s), kind: 'session', id, from: s.name, who: { src: 'claude code', name: s.name, dir: f.dir, since: s.since }, title: s.blocked && s.asked ? dctx.clip(plainText(s.needs), 260) : s.needs, body: '', ctx: dctx.rows(f.ctx, f), choices: [open] };
+  return { key, ck: closeKey(id, s), kind: 'session', id, from: s.name, who: { src, name: s.name, dir: f.dir, since: s.since }, title: s.asked ? dctx.clip(plainText(s.needs), 260) : s.needs, body: '', ctx: dctx.rows(f.ctx, f), choices: [open] };
 }
 // A background session that is finished, with its work merged (pipe/cleanup.js): Huddle asks once whether to clean it up.
 // Yes = Claude Code's own `claude rm` (off its list, working copy deleted, conversation kept). No = not asked again.
@@ -1349,9 +1354,19 @@ function cancelVoice(why = 'bubble clicked') {
 // ---- dropdown IPC ----
 // What a session did last, cut to one line for the list. `result:` is how background sessions sum up; else its opening words.
 const turnRow = (s) => s.turn && { ...s.turn, text: s.turn.text && (s.summary || /^\s*result:\s*(.+)$/im.exec(s.turn.text)?.[1] || s.turn.text.replace(/^\**Title:.*\n+/i, '').replace(/^\s*#+ .*\n+(?=\S)/, '').replace(/^\**Say:?\**:?\s*/i, '')).slice(0, 400) };
+// A Codex or Grok question you answered from here: its own file says "waiting" until it starts its next turn. Until then
+// its row says working, unless the send failed (then it needs you again).
+function told(s) {
+  if (s.state !== 'waiting' || !s.source || s.source === 'claude') return s;
+  const w = sessions.waiting().get(s.id);
+  if (!canTell(w) || !answered.has(waitKey(s.id, w))) return s;
+  if (mailbox.all().find(m => m.to.id === s.id)?.status === 'failed') { answered.delete(waitKey(s.id, w)); return s; }
+  return { ...s, state: 'working', needs: null };
+}
 // The whole of it, for the detail view. Opening it clears its dot.
 ipcMain.handle('turn', (_e, id, last) => {
-  const s = sessions.list({ all: true }).find(x => x.id === id); if (!s?.turn) return null;
+  let s = sessions.list({ all: true }).find(x => x.id === id); if (!s?.turn) return null;
+  s = told(s);
   let tl = null; try { tl = sessions.timeline(id, { last: Math.min(Math.max(Math.floor(Number(last)) || 6, 6), 600) }); } catch {} // its own conversation: the newest messages, with times
   if (s.turn.text && s.turn.at > (settings.seenTurns[id] || 0)) {
     settings.seenTurns = Object.fromEntries(Object.entries({ ...settings.seenTurns, [id]: s.turn.at }).filter(([, at]) => Date.now() - at < 2 * 86400000)); saveSettings();
@@ -1361,7 +1376,7 @@ ipcMain.handle('turn', (_e, id, last) => {
 // A link in an answer: opened in your browser. Web addresses only.
 ipcMain.handle('open-link', (_e, url) => { if (/^https?:\/\//i.test(String(url || ''))) shell.openExternal(String(url)); });
 ipcMain.handle('team', () => {
-  const list = sessions.list();
+  const list = sessions.list().map(told);
   return [...list.filter(s => s.open), ...list.filter(s => !s.open).slice(0, 30)]
     .map(s => ({ id: s.id, name: s.name, source: { grok: 'Grok', codex: 'Codex' }[s.source] || 'Claude', topic: (s.topic || '').replace(/\s+/g, ' ').slice(0, 90), state: s.state, needs: s.needs, open: s.open, lastActive: s.lastActive, headless: s.headless, turn: turnRow(s), fresh: !!s.turn?.text && s.turn.at > Math.max(settings.seenBase, settings.seenTurns[s.id] || 0) }));
 });

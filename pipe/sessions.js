@@ -1,4 +1,4 @@
-// Address book: every Claude Code session on this Mac, by name, with topic and state.
+// Address book: every Claude Code session on this Mac, by name, with topic and state (working, waiting on you, open, asleep).
 // Read-only scan of ~/.claude/projects/*/*.jsonl transcripts. Grok sessions (grok.js) and Codex sessions (codex.js) join the same list with source 'grok' / 'codex'.
 const fs = require('node:fs');
 const os = require('node:os');
@@ -93,12 +93,22 @@ function blockedJobs() {
 }
 // Every session waiting on you right now: open ones (a prompt in their window, or a background one stopped on a question)
 // and background ones whose process has gone. Session id → the same shape running() gives.
+// Codex and Grok sessions join it (their own rows say when they wait: pipe/asks.js), marked with `source`. They hold no
+// job: one whose turn is over (blocked) is answered with a plain message, one stopped in its own window is not.
 function waiting() {
   const out = new Map();
   for (const [id, s] of running()) if (s.state === 'waiting') out.set(id, s);
   for (const [id, s] of blockedJobs()) if (!out.has(id) && !running.last.has(id)) out.set(id, s);
+  for (const s of others()) out.set(s.id, { pid: null, jobId: null, since: s.since, name: s.name, cwd: s.cwd, headless: !!s.headless, state: 'waiting', needs: s.needs, blocked: s.blocked, asked: s.asked, source: s.source });
   return out;
 }
+// waiting() is asked several times a second by the menu bar; the Codex and Grok folders are walked at most once a second.
+function others() {
+  const now = Date.now();
+  if (now - others.at >= 1000 || now < others.at) { others.at = now; others.rows = [...grok.list({ days: BLOCKED_DAYS }), ...codex.list({ days: BLOCKED_DAYS })].filter(s => s.state === 'waiting'); }
+  return others.rows;
+}
+others.at = 0; others.rows = [];
 function liveState(j) {
   const job = readJob(j.jobId);
   if (j.status === 'busy') return { state: 'working' };

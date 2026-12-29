@@ -80,6 +80,25 @@ async function stub() {
   seed('01a2785b-6c26-7d31-8df0-000000000008', a, { name: 'Old one', age: 40 * 1440, day: '2026/11/01' });
   // spoken in the desktop app: your words sit inside <realtime_delegation><input>
   seed('01a2785b-6c26-7d31-8df0-000000000009', a, { name: 'Voice chat', lines: turn(now - 15 * MIN, '<realtime_delegation>\n  <input>Did it ship today?</input>\n</realtime_delegation>', 'Yes, it shipped.') });
+  // waiting on you (pipe/asks.js). Codex's own ask tool: taken and held by the desktop app, answered there, left behind by a
+  // new turn, and standing still in the terminal. An answer that ends on a question, one that doesn't, and one too old.
+  const tool = (at, name, args, id) => ev(at, 'response_item', { type: 'function_call', name, arguments: JSON.stringify(args), call_id: id });
+  const result = (at, id, output) => ev(at, 'response_item', { type: 'function_call_output', call_id: id, output });
+  const asked = (at, id) => [ev(at, 'event_msg', { type: 'task_started', turn_id: 't' }), ...user(at, 'export the invoices'),
+    tool(at + 1000, 'request_user_input_async', { questions: [{ title: 'Which database should the export read from?', options: ['Staging', 'Production'] }] }, id), result(at + 1100, id, '{"accepted":true}'), bot(at + 2000, 'Reading the schema.', 'commentary')];
+  const ends = (at, text) => [bot(at, text), ev(at, 'event_msg', { type: 'task_complete', turn_id: 't', last_agent_message: text })];
+  const W = (n) => `01a2785b-6c26-7d31-8df0-0000000001${n}`;
+  seed(W('01'), a, { name: 'Staging data pull', lines: [...asked(now - 20 * MIN, 'c1'), ...ends(now - 15 * MIN, 'I drafted the export against staging for now.')] });
+  seed(W('02'), a, { name: 'Answered in the app', lines: [...asked(now - 20 * MIN, 'c2'), ev(now - 19 * MIN, 'response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: '<send_user_message_question_reply>\n[{"question":"Which database should the export read from?","answer":"Staging"}]\n</send_user_message_question_reply>' }] }), ...ends(now - 15 * MIN, 'Exported from staging.')] });
+  seed(W('03'), a, { name: 'Moved on', lines: [...asked(now - 30 * MIN, 'c3'), ...ends(now - 25 * MIN, 'Paused the export.'), ...turn(now - 12 * MIN, 'forget the export, fix the tests', 'Tests fixed.')] });
+  seed(W('04'), a, { name: 'Plan in the terminal', age: 2, lines: [ev(now - 3 * MIN, 'event_msg', { type: 'task_started' }), ...user(now - 3 * MIN, 'plan the rewrite'),
+    tool(now - 2 * MIN, 'request_user_input', { questions: [{ id: 'scope', header: 'Scope', question: 'Rewrite the whole module or only the parser?', options: [{ label: 'Whole module' }, { label: 'Parser only' }] }] }, 'c4')] });
+  seed(W('05'), a, { name: 'Picked in the terminal', age: 1, lines: [ev(now - 3 * MIN, 'event_msg', { type: 'task_started' }), ...user(now - 3 * MIN, 'plan the rewrite'),
+    tool(now - 2 * MIN, 'request_user_input', { questions: [{ id: 'scope', question: 'Rewrite the whole module or only the parser?' }] }, 'c5'), result(now - MIN, 'c5', '{"answers":{"scope":{"answers":["Parser only"]}}}')] });
+  seed(W('06'), a, { name: 'Merge question', lines: turn(now - 14 * MIN, 'get the fix ready', 'The fix is ready and the tests pass.\n\n**Should I merge it into main now, or wait for your review?**') });
+  seed(W('07'), a, { name: 'Trailing word', lines: turn(now - 14 * MIN, 'sum it up', 'Summed up in three lines. more?') });
+  seed(W('08'), a, { name: 'Stale question', age: 5 * 1440, lines: turn(now - 5 * 1440 * MIN, 'get the fix ready', 'Should I merge it into main now?') });
+  seed(W('09'), a, { name: 'Script question', meta: { source: 'exec', originator: 'codex_exec' }, lines: turn(now - 14 * MIN, 'tidy the repo', 'Which branch should I tidy first?') });
   fakeCodex(ANSWERS);
 
   // 1. Listing: in Huddle's one session list, named, source "codex", with topic + last answer + folder.
@@ -102,6 +121,25 @@ async function stub() {
   assert.equal(codex.find('01a2785b-6c26-7d31-8df0-000000000008')?.name, 'Old one', 'an old session is still found by id');
   assert.equal(codex.find('../../etc/passwd'), null); assert.equal(codex.find(null), null);
   console.log('ok listed: Codex sessions in the list with name, topic, last answer, source codex; helpers and old ones left out');
+
+  // 1a. Waiting on you: the same state, words and list a Claude Code session gets.
+  const row = (name) => list.find(x => x.name === name), waits = sessions.waiting(), wait = (n) => waits.get(W(n));
+  assert.equal(row('Staging data pull').state, 'waiting'); assert.equal(row('Staging data pull').needs, 'Which database should the export read from?', 'the question it asked with its own tool, word for word');
+  assert.deepEqual({ ...wait('01'), since: 0 }, { pid: null, jobId: null, since: 0, name: 'Staging data pull', cwd: a, headless: false, state: 'waiting', needs: 'Which database should the export read from?', blocked: true, asked: true, source: 'codex' }, 'in sessions.waiting(), its turn over: a message answers it');
+  assert.ok(Math.abs(wait('01').since - (now - 20 * MIN + 1000)) < 5, 'waiting since it asked');
+  assert.equal(row('Answered in the app').state, 'asleep', 'you answered in the app'); assert.equal(row('Answered in the app').needs, null);
+  assert.equal(row('Moved on').state, 'asleep', 'a new turn leaves the old question behind');
+  assert.equal(row('Plan in the terminal').state, 'waiting'); assert.equal(wait('04').needs, 'Rewrite the whole module or only the parser?');
+  assert.equal(wait('04').blocked, false, 'its turn stands still in its own window: Huddle cannot answer that one');
+  assert.equal(row('Picked in the terminal').state, 'working', 'you picked there: it is working again');
+  assert.equal(wait('06').needs, 'Should I merge it into main now, or wait for your review?', 'an answer that ends on a question'); assert.equal(wait('06').blocked, true);
+  assert.equal(row('Trailing word').state, 'asleep', '"more?" is not a question to you');
+  assert.ok(!waits.has(W('08')), 'a question older than 3 days is left alone');
+  assert.equal(wait('09').headless, true, 'a script-run session waits too, marked so the menu bar leaves it out');
+  assert.deepEqual([...waits.keys()].sort(), [W('01'), W('04'), W('06'), W('09')], 'and nobody else waits');
+  const brainSees = require('./map').text(require('./map').rows({ about: {}, list }));
+  assert.match(brainSees, /\[Codex\] "Staging data pull".*\| waiting on you.*NEEDS YOU: Which database should the export read from\?/, 'the brain is told who needs you and what it asks');
+  console.log('ok waiting: a Codex session that asked a question (its ask tool, or the end of its answer) is waiting on you, with the question');
 
   // 1b. Old sessions are compressed (.jsonl.zst): read with Node's zstd, else the zstd command; neither = left out, no crash.
   const zcmd = ['/opt/homebrew/bin/zstd', '/usr/local/bin/zstd'].find(p => fs.existsSync(p));
