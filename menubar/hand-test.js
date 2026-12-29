@@ -111,6 +111,26 @@ echo "✓ Squashed and merged pull request #26 (The wave card)"
     // 5. a "run" plan with no saved command asks you to say it again
     said.length = 0; plans = [{ action: 'run', hand: null }]; await act('do the thing');
     ok('a plan whose command was lost runs nothing and says so', called().length === merges + 1 && said.join() === 'I lost that. Tell me again what you want done.', said);
+
+    // 6. a chain (several commands joined with ;) ends with the code of its LAST part only: either way you hear what is true now
+    voice.stopSaying();
+    const chain = (ns) => ({ id: 'H2', command: ns.map(n => `gh pr merge ${n} --squash`).join('; '), dir: repo, ask: `Merge ${ns.length} pull requests?` });
+    const go = async (h, w) => { said.length = 0; wake = w; const before = called().length; plans = [{ action: 'run', hand: h }]; await act('merge them all'); said.length = 0; plans = [yes]; await act('yes'); await until(() => said.length > 0); return called().length - before; };
+    let wakes6 = woke.length;
+    ran = await go(chain([26, 7]), { action: 'chat', reply: 'One is merged. Number 7 was refused: it cannot be merged cleanly.', ran: ['gh pr list'] });
+    let w6 = woke[woke.length - 1];
+    ok('a chain whose last part failed is still checked: you hear what worked and what did not, not "That didn\'t work"', ran === 2 && woke.length === wakes6 + 1 && said.join('|') === 'One is merged. Number 7 was refused: it cannot be merged cleanly.' && (await el('status')) === 'Checked', { ran, said, s: await el('status') });
+    ok('…the brain is told it was a chain, that its last part failed, the whole chain and what it printed', /ran a chain of 2 commands in .*: its last part FAILED \(exit 1\)\. That says nothing about the parts before it\./.test(w6.lines[0]) && w6.lines[1] === 'The chain: gh pr merge 26 --squash; gh pr merge 7 --squash' && /Squashed and merged[\s\S]*#7 is not mergeable/.test(w6.lines[2]) && /^Nobody has told the user how it went\. The chain did not end well, but parts of it may have worked\./.test(w6.lines[3]), w6.lines);
+    voice.stopSaying();
+    ran = await go(chain([7, 26]), { action: 'chat', reply: 'One is merged. Number 7 was refused.', ran: ['gh pr list'] });
+    w6 = woke[woke.length - 1];
+    ok('a chain whose last part passed: the brain still gets what the refused part printed, and you hear what it saw', ran === 2 && said.join('|') === 'One is merged. Number 7 was refused.' && /its last part ended well\. That says nothing about the parts before it\./.test(w6.lines[0]) && /#7 is not mergeable[\s\S]*Squashed and merged/.test(w6.lines[2]) && /^Nobody has told the user it is done\./.test(w6.lines[3]), { said, lines: w6.lines });
+    voice.stopSaying();
+    notes.length = 0; ran = await go(chain([26, 7]), { action: 'chat', reply: 'All done.' }); // it ran no read
+    ok('a failed chain the brain could not check is said as failed, with why, never as done', ran === 2 && said.length === 1 && /^That didn't work: X Pull request #7 is not mergeable/.test(said[0]) && (await el('status')) === "That didn't work" && notes.some(l => /it FAILED \(exit 1\)/.test(l)), { said, s: await el('status'), notes });
+    voice.stopSaying();
+    wakes6 = woke.length; ran = await go(merge(7), { action: 'chat', reply: 'x', ran: ['gh pr list'] });
+    ok('one command that fails (no chain) is still said as failed with no check', ran === 1 && woke.length === wakes6 && /^That didn't work: X Pull request #7/.test(said[0]), { said, woke: woke.length - wakes6 });
   } catch (err) { fails++; console.log('FAIL  crashed', err.stack); }
   console.log(fails ? `${fails} FAILED` : 'all passed');
   app.exit(fails ? 1 : 0);

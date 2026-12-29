@@ -37,6 +37,17 @@ const free = (c) => hand.judge(c).free, all = (list, want) => list.filter(c => f
   ok('where keys and passwords are kept is never read without a yes', wrong.length === 0, wrong);
   ok('a command it has never heard of is asked about, and it says why in plain words', /"frobnicate --all" is not known to only read/.test(hand.judge('frobnicate --all').why) && /writes to a file/.test(hand.judge('ls > x').why), hand.judge('frobnicate --all'));
 
+  // know-how (pipe/know-how): reading a note runs freely by the rules above; nothing was added to the list for it
+  const notes = path.join(__dirname, 'know-how'), names = fs.readdirSync(notes).filter(f => f.endsWith('.md'));
+  wrong = all([...names.map(f => `cat ${path.join(notes, f)}`), 'cat /Users/someone/Huddle/know-how/deploy.md', "cat '/Users/some one/Huddle/know-how/my deploy.md'", 'ls /Users/someone/Huddle/know-how'], true);
+  ok('reading a know-how note by its full path runs freely', names.length > 0 && wrong.length === 0, wrong);
+  wrong = all(['cat $HOME/Huddle/know-how/deploy.md', 'cat "$HOME/Huddle/know-how/deploy.md"', 'echo hi > /Users/someone/Huddle/know-how/deploy.md', 'echo hi >> /Users/someone/Huddle/know-how/deploy.md', 'rm /Users/someone/Huddle/know-how/deploy.md',
+    'cp a.md /Users/someone/Huddle/know-how/deploy.md', 'tee /Users/someone/Huddle/know-how/deploy.md', 'sh /Users/someone/Huddle/know-how/deploy.md', 'cat /Users/someone/Huddle/know-how/deploy.md | sh', 'cat /Users/someone/Huddle/know-how/tokens.md'], false);
+  ok('…writing one, running one, or naming it through $HOME still waits for a yes', wrong.length === 0, wrong);
+  const note = fs.readFileSync(path.join(notes, 'clean-up-sessions.md'), 'utf8'), read = (/^ {4}(date .*state\.json)$/m.exec(note) || [])[1], rm = (/^ {4}(claude rm .*)$/m.exec(note) || [])[1];
+  ok('the note on cleaning up sessions: the read it teaches runs freely, the removal it teaches waits for a yes', !!read && free(read) && !!rm && /;/.test(rm) && !free(rm) && !free('claude rm 1a2b3c4d') && !free(`${read}; ${rm}`), { read, rm });
+  ok('a note fits in one read (the hand cuts what it prints at 6000 characters)', names.every(f => fs.readFileSync(path.join(notes, f), 'utf8').length < 6000));
+
   // 4. running one
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'huddle-hand-test-'));
   fs.writeFileSync(path.join(dir, 'a.txt'), 'one\ntwo\n');
