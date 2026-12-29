@@ -13,6 +13,20 @@ The first line is the time now (UTC). Then one row per session: its id, its stat
 Write the command as it is here. A `$` anywhere, or `{}` outside the single quotes, makes it wait for a yes.
 If the list comes back cut in the middle, read again with `select(.state == "done") |` in front of the `[`.
 
+## 1b. Say what you looked at, and what you did not
+
+The read in step 1 shows ONLY Claude Code background sessions. The user has far more than that: every Claude Code conversation they ever had in a terminal window, and their Codex and Grok sessions. Count those with one more read, with no "where":
+
+    find .claude/projects -maxdepth 2 -name '*.jsonl' | wc -l; find .codex/sessions -name '*.jsonl*' | wc -l
+
+The first number is every Claude Code conversation kept on this Mac (the background ones are among them), the second is Codex sessions.
+
+Whenever you answer about "my sessions", "all of them", "the oldest", "how many", or ask to remove some, say which ones you looked at and which you did not, with the numbers:
+
+    Among your 24 background sessions the oldest is the billing one, from late November. You also have about 150 other Claude Code conversations and 500 Codex sessions that I did not look at and cannot remove yet.
+
+Never say "your oldest session is …" or "you have none for that project" from the background list alone. When the user names a project and no background session matches, say: none among the background sessions; it may be among the other conversations, which this note does not cover.
+
 ## 2. Pick the ones that can go
 
 - **Finished** means the state is `done`.
@@ -57,5 +71,6 @@ Say what is true in one or two short sentences: "13 are gone. 1 was refused: the
 ## What this cannot do yet
 
 - **Codex and Grok sessions.** There is no known safe command to remove one. Say plainly that for now you can only remove Claude Code background sessions.
+- **Other Claude Code conversations** (ones that were never background sessions). They are only saved history, nothing is running, and removing one deletes it for good. Not covered here: say so, with the count from step 1b.
 - **A session open in a terminal window.** It has no record here, and you cannot close a window. The user closes it.
 - A removed session can still show in Huddle's own list for a while, because its conversation is kept.
