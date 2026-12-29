@@ -1,4 +1,5 @@
-// Huddle's general hand: one shell command on this Mac, for jobs no other move does (merge a pull request, see if it merged).
+// Huddle's general hand: one shell command on this Mac, for any job a command can do and no other move does (merge a pull
+// request, see if it merged, tidy up finished sessions). How a job is done is in the notes of pipe/know-how, not here.
 // Two halves, and the brain (pipe/chief.js) only ever gets the first one by itself:
 //   judge(command) → { free: true }           it only reads: the brain may run it at once
 //                  → { free: false, why }     anything else: Huddle shows it and waits for the user's yes

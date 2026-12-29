@@ -360,6 +360,50 @@ const last = (sdk) => sdk.seen.got[sdk.seen.got.length - 1];
     ok('it is told what an errand is, how it is woken, what to reply, and that woken it only speaks', /ERRANDS\. When the user has you tell a session to DO something/.test(chief.SYSTEM) && /"errand": true/.test(chief.SYSTEM) && /A plain question to a session[^\n]*is not an errand/.test(chief.SYSTEM) && /An answer is not the outcome/.test(chief.SYSTEM) && /"done": you saw/.test(chief.SYSTEM) && /"not done":/.test(chief.SYSTEM) && /"working":/.test(chief.SYSTEM) && /Woken like this you only SPEAK/.test(chief.SYSTEM));
     cE.close(); require('node:fs').rmSync(dir, { recursive: true, force: true });
   }
+  // 15. know-how (pipe/know-how, ~/Huddle/know-how): the brain is told which notes there are, reads one with its hand, and follows it
+  {
+    const fs = require('node:fs'), path = require('node:path'), theHand = require('./hand');
+    const mine = path.join(HOME, 'know-how'), shipped = path.join(__dirname, 'know-how'); fs.mkdirSync(mine, { recursive: true });
+    fs.writeFileSync(path.join(mine, 'deploy the site.md'), '\n# Deploying the site: how the site goes live\n\nRun the deploy.\n');
+    fs.writeFileSync(path.join(mine, 'api tokens.md'), '# Where the tokens are\n'); fs.writeFileSync(path.join(mine, 'notes.txt'), 'not a note'); fs.writeFileSync(path.join(mine, "it's.md"), '# odd name\n');
+    let list = chief.knowHow();
+    const clean = list.find(k => k.name === 'clean-up-sessions'), deploy = list.find(k => k.name === 'deploy the site');
+    ok('the notes shipped with Huddle and the user\'s own are listed: a name, its first line, and the command that reads it', !!clean && /^Cleaning up sessions: /.test(clean.about) && clean.read === `cat ${path.join(shipped, 'clean-up-sessions.md')}` && !!deploy && deploy.about === 'Deploying the site: how the site goes live' && deploy.read === `cat '${path.join(mine, 'deploy the site.md')}'`, list);
+    ok('every listed note is read by a command that runs freely, with a full path and nothing for the shell to fill in', list.length >= 2 && list.every(k => theHand.judge(k.read).free && !/[$~]/.test(k.read) && path.isAbsolute(k.read.replace(/^cat '?/, ''))), list);
+    ok('a note the hand would ask about (its name touches keys, or has a quote) is left out, and so is a file that is not a note', !list.some(k => /tokens|notes|it's/.test(k.name)), list.map(k => k.name));
+    fs.writeFileSync(path.join(mine, 'clean-up-sessions.md'), '# Cleaning up sessions, my way\n');
+    list = chief.knowHow();
+    ok('a note of the user\'s with the same file name replaces the shipped one', list.filter(k => k.name === 'clean-up-sessions').length === 1 && list.find(k => k.name === 'clean-up-sessions').read === `cat ${path.join(mine, 'clean-up-sessions.md')}`, list);
+    fs.rmSync(path.join(mine, 'clean-up-sessions.md'));
+
+    const runs = [], out = [], saved = []; let tools = null;
+    const hand = { judge: theHand.judge, run: async (command, o) => { runs.push([command, o.cwd]); return /^cat /.test(command) ? theHand.run(command, o) : { code: 0, out: '2026-12-29T02:00:00Z\naaaa1111\tdone\t2026-12-01T00:22\t-\tinstaller\nbbbb2222\tdone\t2026-12-20T10:00\t-\ttimeline screen\ncccc3333\tworking\t2026-12-29T01:59\t-\tbilling', timedOut: false }; } };
+    const jq = `date -u +%FT%TZ; jq -r '[(input_filename | split("/")[-2]), .state, .updatedAt[0:16], (if .worktreePath then "working-copy" else "-" end), .name] | @tsv' .claude/jobs/*/state.json`;
+    const rm = 'claude rm aaaa1111; claude rm bbbb2222';
+    const sdkK = { ...fake(async (text) => {
+      if (/clean up my sessions/.test(text)) { const read = (/^  (cat .*clean-up-sessions\.md)$/m.exec(text) || [])[1]; out.push(await tools.run_command({ command: read })); out.push(await tools.run_command({ command: jq })); out.push(await tools.run_command({ command: rm, ask: 'Remove 2 finished sessions that have been quiet for over a day, installer and timeline screen?' })); return '{"action": "run", "hand": "H1", "confident": true}'; }
+      return '{"action": "chat", "reply": "ok", "confident": true}';
+    }) };
+    const q0 = sdkK.query; sdkK.query = (a) => { tools = Object.fromEntries(a.options.mcpServers.brain.tools.map(t => [t.name, (x) => t.handler(x).then(r => r.content[0].text)])); return q0(a); };
+    const cK = chief.start({ sdk: sdkK, read: () => null, hand, thread: { load: () => [], save: (l) => saved.push(l) } });
+    let p = await cK.understand('clean up my sessions', who, {}, folders);
+    const first = sdkK.seen.got[0];
+    ok('with the first thing said the agent is given the list of notes, each with the command that reads it, and the home folder', /\n\nKnow-how: notes on how a job is done on this Mac\. [^\n]*read the note first[^\n]*\n- clean-up-sessions: Cleaning up sessions: [^\n]+\n  cat \/[^\n]*\/pipe\/know-how\/clean-up-sessions\.md\n- deploy the site: Deploying the site: how the site goes live\n  cat '[^\n]*deploy the site\.md'\nThe home folder is \/[^\n]+\. run_command with no "where" runs there\.\n\n/.test(first) && !/tokens/.test(first), first);
+    ok('it reads the note with its hand at once (a read), and gets the whole note', runs[0][0] === `cat ${path.join(shipped, 'clean-up-sessions.md')}` && /^Ran in .*: exit 0\.\n# Cleaning up sessions/.test(out[0]) && /What this cannot do yet/.test(out[0]) && !/left out\) …/.test(out[0]), out[0].slice(0, 200));
+    ok('the read the note teaches runs at once in the home folder; the removal is NOT run, it is saved for one yes', runs.length === 2 && runs[1][0] === jq && runs[1][1] === require('node:os').homedir() && /^Ran in /.test(out[1]) && /^NOT run: "claude rm aaaa1111" is not known to only read, so it waits for the user's yes\. Saved as H1\./.test(out[2]), out[2]);
+    ok('the plan is ONE command for all of them, with the question that says how many and names them', p.action === 'run' && p.hand.command === rm && p.hand.dir === require('node:os').homedir() && /^Remove 2 finished sessions .*installer and timeline screen\?$/.test(p.hand.ask) && p.ran.length === 2, p.hand);
+    await cK.understand('thanks', who, {}, folders);
+    ok('the list is sent once, not with every thing said', !/Know-how/.test(last(sdkK)), last(sdkK));
+    fs.writeFileSync(path.join(mine, 'release.md'), '# Releasing: tag, build, publish\n');
+    await cK.understand('and now?', who, {}, folders);
+    ok('a note that is added is told with the next thing said', /Know-how: [^]*\n- release: Releasing: tag, build, publish\n  cat /.test(last(sdkK)), last(sdkK));
+    cK.close();
+    const none = fake(() => '{"action": "chat", "reply": "ok", "confident": true}'), cN = chief.start({ sdk: none, read: () => null, know: () => [], thread: { load: () => [], save() {} } });
+    await cN.understand('hello', who, {}, folders);
+    ok('no notes: nothing is said of know-how', !/Know-how/.test(none.seen.got[0]), none.seen.got[0]); cN.close();
+    ok('it is told the hand is for any job a command can do, and what to do before saying it cannot', /It is for ANY job on this Mac that a shell command can do and no move above does/.test(chief.SYSTEM) && /BEFORE YOU SAY "I can't": ask yourself whether a few reads and then one command could do it/.test(chief.SYSTEM) && /If a note under "Know-how" covers the job, read that note first/.test(chief.SYSTEM) && /A chain joined with ; or && is one command and takes one yes/.test(chief.SYSTEM));
+    ok('…that a question about many things says how many and names a few, and that a chain is checked even when it did not end well', /the question says how many and names a few/.test(chief.SYSTEM) && /Keep it under 200 characters/.test(chief.SYSTEM) && /A chain is checked the same way even when it did not end well/.test(chief.SYSTEM) && /One command per yes/.test(chief.SYSTEM) && /Huddle's code decides which is which, not you/.test(chief.SYSTEM));
+  }
   require('node:fs').rmSync(HOME, { recursive: true, force: true });
 
   console.log(`\n${n} checks passed`);

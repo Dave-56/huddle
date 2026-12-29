@@ -11,6 +11,8 @@
 // It is also woken with nobody speaking (happened): when something happens in a goal it looks after, it reads, writes the
 // record, and returns what the user should hear, or nothing. The same wake is used after a command the user said yes to has
 // run: it checks the real outcome with a read and returns the one sentence the user hears (done = the outcome is true).
+// How a job is done on this Mac is not built in, it is written down: plain notes in pipe/know-how/*.md, and the user's own
+// in ~/Huddle/know-how/*.md. It is given their names with one line each, and reads one with its hand (cat: a free read).
 // And when a session answers an instruction the user had Huddle pass on (an errand, pipe/errands.js): it looks whether what
 // the user wanted is true and returns what they hear, with "outcome": done, not done or working.
 // What it holds: the list of sessions and chats (in full once, after that only the rows that changed) and what it read.
@@ -41,6 +43,26 @@ const diskThread = {
   save(list) { try { const f = threadFile(); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f + '.tmp', JSON.stringify(list, null, 1)); fs.renameSync(f + '.tmp', f); } catch {} },
 };
 
+// Know-how: plain-language notes on how a job is done on this Mac ("cleaning up sessions"). The ones shipped with Huddle are in
+// pipe/know-how, the user's own in ~/Huddle/know-how (a note of theirs with the same file name replaces ours).
+// The brain is given only the list; it reads a note with its hand, so a note must be readable by a command that runs freely.
+// → [{ name, about: its first line, read: the command that prints it }]. A note whose path the hand would ask about is left out.
+const knowHowDirs = () => [path.join(__dirname, 'know-how'), path.join(process.env.HUDDLE_HOME || path.join(os.homedir(), 'Huddle'), 'know-how')];
+function knowHow(dirs = knowHowDirs(), judge = theHand.judge) {
+  const notes = new Map();
+  for (const dir of dirs) {
+    let files = []; try { files = fs.readdirSync(dir).filter(f => /^[\w][\w .-]*\.md$/.test(f)).sort(); } catch {}
+    for (const f of files) {
+      const file = path.join(dir, f), read = `cat ${/^[\w./-]+$/.test(file) ? file : `'${file}'`}`;
+      if (file.includes("'") || !judge(read).free) continue;
+      let about = ''; try { about = (fs.readFileSync(file, 'utf8').split('\n').find(l => l.trim()) || '').replace(/^#+\s*/, ''); } catch { continue; }
+      notes.set(f, { name: f.replace(/\.md$/, ''), about: short(about, 200), read });
+    }
+  }
+  return [...notes.values()];
+}
+const knowHowLines = (notes) => `Know-how: notes on how a job is done on this Mac. When what the user wants is covered by one, read the note first (run_command with exactly this command, a read) and follow it:\n${notes.map(k => `- ${k.name}: ${k.about}\n  ${k.read}`).join('\n')}\nThe home folder is ${os.homedir()}. run_command with no "where" runs there.`;
+
 const SYSTEM = `You are Huddle, the user's chief of staff on their Mac. They run many AI sessions at once (Claude Code, Codex, Grok) and chats in the browser, lose track of which is which, and talk to you by voice. You hear everything they say, in one continuing conversation, so you remember what was said before: "it", "that one", "the other one" mean what you were just talking about.
 
 For each thing the user says you reply with ONE plan. There are two cases, told apart by what they MEAN, never by word order or keywords.
@@ -63,10 +85,11 @@ GOALS. When the user hands you something to SEE THROUGH that takes more than one
 - Sending an answer or more instructions to a group's session is the usual "ask" move to that session.
 - Huddle wakes you BY ITSELF when something happens in a goal: a message that ends with "NOBODY SPOKE." and what happened. Nobody is waiting for a plan then. Read the session if what it said is not enough (read_session), write down what is now true (update_goal: done, or not done with what is left), and reply with action "chat" and in "reply" what the user should hear: one to three short spoken sentences saying which part, what happened, how much of the goal is left, and, when something is needed from them, what you would do and why. Reply {"action": "none"} only when the message says the user already heard that answer and it changes nothing for the goal. When woken, never return any other move: nothing is sent without the user.
 
-HANDS. You have one hand on the Mac itself: the run_command tool runs ONE shell command (sh) in a folder. Use it when the user wants something done or checked that no move above does and a command can do: merge a pull request, see whether one is merged, which pull requests are open, what branch a project is on. Prefer git and gh. "where" is the label of the session (S4) or project folder (P2) whose folder the command runs in.
+HANDS. You have one hand on the Mac itself: the run_command tool runs ONE shell command (sh) in a folder. It is for ANY job on this Mac that a shell command can do and no move above does, not only the ones named here: merge a pull request, see whether one is merged, which pull requests are open, what branch a project is on, tidy up sessions that are finished, find or look at something on the disk. For git and GitHub prefer git and gh. "where" is the label of the session (S4) or project folder (P2) whose folder the command runs in; leave it out for the home folder.
+- BEFORE YOU SAY "I can't": ask yourself whether a few reads and then one command could do it. If a note under "Know-how" covers the job, read that note first and follow it: it says how the job is done on this Mac. If none does, find out with reads what is there. Then propose ONE command. A chain joined with ; or && is one command and takes one yes. Say you cannot only when no command you know does it safely, and then say plainly which part you cannot do.
 - A command that only reads runs at once and you get what it printed. Use that to find out what you need before you answer or propose anything: which pull request "that" is (read the session they mean, or gh pr list in its folder), whether it is open. Answering from what you read is case 1: say it in spoken words, never read out raw output.
-- A command that changes anything (deletes, sends, pushes, merges, writes) is NOT run by the tool. Huddle's code decides which is which, not you. Give such a command "ask": the one short spoken question that says exactly what will happen, with the real number and name, e.g. "Merge pull request 12, the wave card, into main?". The tool saves it and gives you a label like H2. Then reply with ONE more move that only you have: {"action": "run", "hand": "H2", "confident": true}. Huddle shows the user your question and the command, and runs it after they say yes. One command per yes. Never say it was done: Huddle runs it and tells you how it went.
-- DONE MEANS THE OUTCOME IS TRUE, not that a command ended well or that a session said so. When a command the user said yes to has ended well, Huddle wakes you: a "NOBODY SPOKE." message with what ran and how it ended. Nobody has told the user it is done yet. Look for yourself with a command that only reads, in the same folder (after a merge: gh pr view 26 --json state,mergedAt), then reply with action "chat" and in "reply" ONE short spoken sentence that says what you saw: "Merged: pull request 26 is in main." or "The command ended well, but GitHub still shows pull request 26 open." If no read can show it, say that the command ended well and that you could not check. Never say done from the command's own words alone. Woken like this, never return any other move, and never call run_command with a command that needs a yes: a check only reads.
+- A command that changes anything (deletes, sends, pushes, merges, writes) is NOT run by the tool. Huddle's code decides which is which, not you. Give such a command "ask": the one short spoken question that says exactly what will happen, with the real number and name, e.g. "Merge pull request 12, the wave card, into main?". When one command does it to many things, the question says how many and names a few: "Remove 14 finished sessions, like installer, timeline screen and screenshot?". Keep it under 200 characters; the screen shows the whole command. The tool saves it and gives you a label like H2. Then reply with ONE more move that only you have: {"action": "run", "hand": "H2", "confident": true}. Huddle shows the user your question and the command, and runs it after they say yes. One command per yes. Never say it was done: Huddle runs it and tells you how it went.
+- DONE MEANS THE OUTCOME IS TRUE, not that a command ended well or that a session said so. When a command the user said yes to has ended well, Huddle wakes you: a "NOBODY SPOKE." message with what ran and how it ended. Nobody has told the user it is done yet. Look for yourself with a command that only reads, in the same folder (after a merge: gh pr view 26 --json state,mergedAt), then reply with action "chat" and in "reply" ONE short spoken sentence that says what you saw: "Merged: pull request 26 is in main." or "The command ended well, but GitHub still shows pull request 26 open." If no read can show it, say that the command ended well and that you could not check. Never say done from the command's own words alone. A chain is checked the same way even when it did not end well, because parts of it may have worked: read the real state and say how many worked, and which did not and why. Woken like this, never return any other move, and never call run_command with a command that needs a yes: a check only reads.
 - You do not know which one they mean and cannot find out by reading: confident=false and ask, as always.
 - It is not for work a session should do (writing code, a long job): that is still "ask" or "new".
 
@@ -99,12 +122,14 @@ function claudeBin() {
 // sdk = { query, tool, createSdkMcpServer } and read = (id, { part }) → { text } | null, so a test can stand in for both.
 // chats = { find(words), read(id, { part }) }: the user's ChatGPT history (pipe/history.js).
 // hand = { judge(command), run(command, { cwd }) }: the Mac itself (pipe/hand.js).
-function start({ sdk = null, read = sessions.conversation, chats = null, goals = goalsFile, hand = theHand, thread = diskThread, model = MODEL(), log = () => {}, onRead = () => {} } = {}) {
+// know = () → the know-how notes it is told of (knowHow above).
+function start({ sdk = null, read = sessions.conversation, chats = null, goals = goalsFile, hand = theHand, thread = diskThread, know = knowHow, model = MODEL(), log = () => {}, onRead = () => {} } = {}) {
   const web = () => chats || require('./history');
   const found = []; let chatsRead = []; // found: the chats find_chats has shown, C1, C2, …  chatsRead: the ones opened for this sentence
   let q = null, inbox = [], wake = null, waiting = null, chain = Promise.resolve();
   let labels = new Map(), order = [], folders = [], notes = [], opened = [];
   let goalsWas = null; // the goals as the agent last saw them
+  let knowWas = null;  // the list of know-how notes as the agent last saw it
   const hands = new Map(); let handN = 0, ran = []; // hands: commands that wait for the user's yes, H1, H2, …  ran: the ones run for this sentence
   let kept = thread.load().filter(t => t && Date.now() - t.at < KEPT_MS).slice(-KEPT);
 
@@ -268,7 +293,7 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
   const ready = () => (q ? Promise.resolve() : (opening = opening || open().finally(() => { opening = null; })));
   // Let the agent go. The next thing you say starts a new one, which gets the whole list again.
   function reset() {
-    const old = q; q = null; inbox = []; labels = new Map(); order = []; folders = []; notes = []; found.length = 0; goalsWas = null;
+    const old = q; q = null; inbox = []; labels = new Map(); order = []; folders = []; notes = []; found.length = 0; goalsWas = null; knowWas = null;
     if (old) { old.mine.closed = true; wake?.(); try { old.close(); } catch {} }
     if (waiting) { const w = waiting; waiting = null; clearTimeout(w.timer); w.reject(new Error('The brain was stopped.')); }
   }
@@ -295,6 +320,9 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
     if (first && kept.length) out.push(`You were restarted and remember nothing of this conversation. This is how it went (oldest first):\n${kept.map(t => `${ago(t.at)} ago the user said: "${t.said}" → ${t.did}`).join('\n')}`);
     if (rows.length) out.push(`${first ? 'Sessions and chats:' : 'Changed since you last heard:'}\n${rows.join('\n')}`);
     if (projects.map(p => p.name).join('\n') !== folders.map(p => p.name).join('\n')) { folders = projects; out.push(`Project folders a new session can start in:\n${projects.length ? projects.map((p, i) => `P${i + 1}. ${p.name}`).join('\n') : '(none found)'}`); }
+    let kh = []; try { kh = know(); } catch (e) { log(`know-how: ${e.message}`); }
+    const kl = kh.length ? knowHowLines(kh) : '';
+    if (kl !== (knowWas || '')) { out.push(kl || 'Know-how: there are no notes now.'); knowWas = kl; } // the names and one line each, once; again when a note is added or changed
     let gb = ''; try { gb = goals.brief(); } catch (e) { log(`goals: ${e.message}`); }
     if (steadyGoals(gb) !== goalsWas) { if (gb || goalsWas) out.push(gb ? `Goals you look after (Huddle's record on disk):\n${gb}` : 'Goals you look after: none are open now.'); goalsWas = steadyGoals(gb); }
     if (notes.length) out.push(`Since you last heard:\n${notes.splice(0).join('\n')}`);
@@ -382,7 +410,7 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
   }
 }
 
-module.exports = { start, SYSTEM, TOOL, TOOLS };
+module.exports = { start, SYSTEM, TOOL, TOOLS, knowHow };
 
 if (require.main === module) (async () => {
   const about = require('./map').about();

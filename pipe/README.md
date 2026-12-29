@@ -153,16 +153,31 @@ Test: `node chief-test.js` (made-up sessions, a stand-in for the SDK).
 
 ## The hand (`hand.js`)
 
-One shell command on this Mac, for jobs no other move does: merge a pull request, see whether one is merged, what branch a project is on.
+One shell command on this Mac, for any job a command can do and no other move does: merge a pull request, see whether one is merged, what branch a project is on, tidy up finished sessions. Before it says "I can't", the brain is told to ask itself whether a few reads and then one command could do it. How a job is done is not built in; it is written down (Know-how, below).
 
 - **`judge(command)`** says whether a command only reads. It is a short list of what is known to only print (`ls`, `cat`, `grep`, `git status/log/diff`, `gh pr list/view/checks`, plain `gh api` GETs, pipes and chains of those). Everything else waits for your yes: anything that deletes, sends, pushes, merges or writes, a command it has never heard of, a file write (`>`), a command inside a command (`$(…)`), anything the shell fills in after the command was judged (`$NAME`, `${…}`, `{a,b}`), and anything that touches where keys and passwords are kept. The code decides, not the model, so nothing the brain read in a session or a chat can talk a command past it.
 - **A read** is run by the brain's tool at once (20 s at most) in the folder of the session or project it names, and the brain answers from what was printed.
 - **Anything else** is only saved (`H1`, `H2`, …) with the one-line question the brain wrote for you. The brain returns `{"action": "run", "hand": "H1"}`; the app (`menubar/main.js` `runHand`) says the question, shows it with the command itself, and runs it after yes (2 minutes at most). A command that failed is said as failed, with why.
+- **A chain is one command.** Several commands joined with `;` or `&&` take one yes. The question says how many and names a few ("Remove 14 finished sessions, like installer, timeline screen and screenshot?", 200 characters at most); the screen shows the whole chain. A chain gets 2 minutes for each part, 10 at most. It ends with the code of its last part only, so a chain that did not end well is checked too (parts of it may have worked) and you hear what is true now; only when that check gives nothing is it said as failed.
 - **Done means the outcome is true**, not that the command ended well. After a command that ended well the app says "Checking…" and wakes the brain with what ran (`checkHand`, the same wake as for goals: `happened`). The brain looks at the real state with a read (after a merge: `gh pr view 26 --json state,mergedAt`) and you hear what it saw: "Merged: pull request 26 is in main.", or "The command ended well, but GitHub still shows pull request 26 open." Only its words are used: a move it returns instead is dropped, so nothing that needs a yes runs from a check. No brain, an error, words without a read behind them, or more than 30 seconds: you hear "The command ended well, but I could not check the result." Never a bare "Done".
 - Nobody can type into a command: one that asks a question gets no answer and ends.
 
 `node hand.js "gh pr merge 12"` says how a command is judged; nothing is run.
 Tests: `node hand-test.js`, `node chief-test.js`, and `menubar/hand-test.js` (the real app, a made-up `gh`).
+
+## Know-how (`know-how/*.md`)
+
+What the brain knows about HOW a job is done on this Mac is not code. It is plain notes: the ones shipped here in `pipe/know-how`, and your own in `~/Huddle/know-how` (a note of yours with the same file name replaces ours). A job done once this way is done the same way the next time: the note is the saved steps.
+
+- **The brain gets the list, not the notes.** With the first thing you say (and again when a note is added or changed) it is given each note's name, its first line, and the command that prints it (`cat` with the full path). So a note's first line should say what it is for.
+- **It reads a note with its hand.** `cat <full path>` is already a command that only reads, so nothing was added to `hand.js` for this. A note whose path the hand would ask about (a quote in it, or a name that touches keys and passwords) is left off the list. Keep a note under 6000 characters: a read is cut there.
+- **A note cannot get a command past the gate.** It only tells the brain what to try. What runs freely and what waits for your yes is still decided by `hand.judge`, on the command itself.
+- **Writing a note:** plain words; where the facts are and the read that shows them (no `$`, no `{}` outside single quotes, paths from the home folder or in full: those make a read wait for a yes); what is safe and what is never touched; the ONE command to propose; what to check afterwards; what cannot be done yet.
+- The brain does not write notes itself yet (a write needs your yes anyway). You add them, or a later change does.
+
+The first note is `clean-up-sessions.md` ("clean up my sessions"): it reads Claude Code's records of background sessions (`~/.claude/jobs/*/state.json`), picks the ones that are done and have been quiet for more than a day (and older finished duplicates), never one that is working, waiting on you or active in the last hour, and proposes one chain of `claude rm <id>`, which refuses by itself what is not safe. After your yes it reads the records again and says how many are gone and which were refused. Codex and Grok sessions, and sessions open in a terminal window, it says it cannot remove. The numbers are in the note; change them there.
+
+Tests: `node chief-test.js` (part 15), `node hand-test.js`, and `menubar/hand-test.js` (part 6, chains).
 
 ## Goals (`goals.js`)
 
