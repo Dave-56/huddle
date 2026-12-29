@@ -1023,8 +1023,9 @@ const hear = (line) => { if (boss) boss.note(line); }; // something the brain di
 // One line per thing you said, kept in ~/Huddle/brain.log (on this Mac only): what you said, what the brain made of it,
 // which sessions it opened and how long it took. It is how a voice test is checked afterwards.
 const brainLog = (o) => { dbg('chief', JSON.stringify(o)); if (!o.woke) lap.mark('brain');
-  if (o.failed) fail(o.woke ? `brain (report on goal ${o.woke})` : 'brain', /SDK is not installed/.test(o.failed) ? 'its package is not installed → run: npm ci   (in the pipe folder), then restart Huddle. The backup step answers until then.' : o.failed);
-  else if (o.woke) tell(`brain: report on goal ${o.woke}${o.opened?.length ? ` · read ${o.opened.join(', ')}` : ''} · ${secs(o.ms)}`); try { fs.appendFileSync(path.join(os.homedir(), 'Huddle', 'brain.log'), JSON.stringify({ at: new Date().toISOString(), ...o }) + '\n'); } catch {} };
+  const about = o.woke === 'hand' ? 'check after a command' : `report on goal ${o.woke}`;
+  if (o.failed) fail(o.woke ? `brain (${about})` : 'brain', /SDK is not installed/.test(o.failed) ? 'its package is not installed → run: npm ci   (in the pipe folder), then restart Huddle. The backup step answers until then.' : o.failed);
+  else if (o.woke) tell(`brain: ${about}${o.opened?.length ? ` · read ${o.opened.join(', ')}` : ''} · ${secs(o.ms)}`); try { fs.appendFileSync(path.join(os.homedir(), 'Huddle', 'brain.log'), JSON.stringify({ at: new Date().toISOString(), ...o }) + '\n'); } catch {} };
 const theBoss = () => (boss = boss || chief.start({ log: (m) => dbg('chief', m), onRead: (w) => { if (thinking) toBubble({ t: 'state', status: w.kind === 'command' ? 'Checking on your Mac…' : w.kind === 'history' && w.name === 'your ChatGPT chats' ? 'Searching your ChatGPT chats…' : `Looking into ${fname(w.name)}…`, mode: 'live', hint: '' }); } }));
 let thoughtBy = 'brain'; // who worked out the last thing you said, for the terminal: brain / backup step / old step
 // The plan in a few words. Names of sessions, never what was said.
@@ -1180,25 +1181,61 @@ function answerPending(ans, plan) {
 }
 
 // Your yes to a command the brain proposed: Huddle runs it, says how it went, and tells the brain (which never ran it itself).
-// It says "Done" when the command ended well; whether the outcome is true is for the brain to check with a command that reads.
-const HAND_MS = 120000;
-let handBusy = false; // one command at a time
+// A command that ended well is not yet "done": done means the outcome is true. So the brain is woken to look at the real
+// state with a command that only reads (checkHand), and what you hear is what it saw. A command that failed is said as failed.
+const HAND_MS = 120000, checkMs = () => Number(process.env.HUDDLE_CHECK_MS) || 30000; // the check's limit can be set shorter by a test
+const NOT_CHECKED = 'The command ended well, but I could not check the result.';
+let handBusy = false; // one command at a time, its check included
 async function runHand(h) {
   if (handBusy) { toBubble({ t: 'state', status: 'Still on the last one', mode: 'err', hint: 'Ask again when it is done.' }); return hideBubble(3000); }
   handBusy = true; shown++;
-  toBubble({ t: 'partial', text: h.command });
-  toBubble({ t: 'state', status: 'Doing it…', mode: 'live', hint: '' });
-  tell(`hand: running ${h.command.slice(0, 160)}   (in ${h.dir})`);
-  let r; try { r = await hand.run(h.command, { cwd: h.dir, timeout: HAND_MS }); } finally { handBusy = false; }
-  const good = r.code === 0 && !r.timedOut, lines = r.out.split('\n').map(l => l.trim()).filter(Boolean);
-  const why = r.timedOut ? `it was still going after ${Math.round(HAND_MS / 60000)} minutes, so I stopped it` : (lines.find(l => /error|fail|denied|not |cannot|can't|unable|refus|conflict/i.test(l)) || lines[0] || `it ended with code ${r.code}`).slice(0, 160);
-  hear(`The user said yes to "${h.ask}". Huddle ran \`${h.command}\` in ${h.dir}: ${good ? 'it ended well' : r.timedOut ? 'stopped, it took too long' : `it FAILED (exit ${r.code})`}. It printed: ${r.out.slice(-1200) || '(nothing)'}`);
-  dbg('hand', JSON.stringify({ command: h.command, dir: h.dir, code: r.code, timedOut: r.timedOut, ms: r.ms, out: r.out.slice(-600) }));
-  if (good) tell(`hand: done · ${secs(r.ms)}`); else fail('hand', why);
-  toBubble({ t: 'partial', text: '' });
-  toBubble({ t: 'state', status: good ? 'Done' : "That didn't work", mode: good ? 'ok' : 'err', hint: good ? (lines[lines.length - 1] || '').slice(0, 160) : why });
-  if (settings.speak) say(good ? 'Done.' : `That didn't work: ${why}.`, { done: thenListen() });
-  hideBubble(good ? 3000 : 7000);
+  try {
+    toBubble({ t: 'partial', text: h.command });
+    toBubble({ t: 'state', status: 'Doing it…', mode: 'live', hint: '' });
+    tell(`hand: running ${h.command.slice(0, 160)}   (in ${h.dir})`);
+    const r = await hand.run(h.command, { cwd: h.dir, timeout: HAND_MS });
+    const good = r.code === 0 && !r.timedOut, lines = r.out.split('\n').map(l => l.trim()).filter(Boolean);
+    const why = r.timedOut ? `it was still going after ${Math.round(HAND_MS / 60000)} minutes, so I stopped it` : (lines.find(l => /error|fail|denied|not |cannot|can't|unable|refus|conflict/i.test(l)) || lines[0] || `it ended with code ${r.code}`).slice(0, 160);
+    const went = (n) => `The user said yes to "${h.ask}". Huddle ran \`${h.command}\` in ${h.dir}: ${good ? 'it ended well' : r.timedOut ? 'stopped, it took too long' : `it FAILED (exit ${r.code})`}. It printed: ${r.out.slice(-n) || '(nothing)'}`;
+    dbg('hand', JSON.stringify({ command: h.command, dir: h.dir, code: r.code, timedOut: r.timedOut, ms: r.ms, out: r.out.slice(-600) }));
+    toBubble({ t: 'partial', text: '' });
+    if (!good) {
+      hear(went(1200)); fail('hand', why);
+      toBubble({ t: 'state', status: "That didn't work", mode: 'err', hint: why });
+      if (settings.speak) say(`That didn't work: ${why}.`, { done: thenListen() });
+      return hideBubble(7000);
+    }
+    tell(`hand: ended well · ${secs(r.ms)}, checking the result`);
+    toBubble({ t: 'state', status: 'Checking…', mode: 'live', hint: (lines[lines.length - 1] || '').slice(0, 160) });
+    const saw = await checkHand(went(400));
+    // Not checked (no brain, it failed, it was too slow, it read nothing): the brain still hears what ran, and that you were not told "done".
+    if (!saw) hear(`${went(1200)} Huddle could not check the result and told the user so; it did not say it was done.`);
+    const line = saw || NOT_CHECKED;
+    tell(`hand: ${saw ? 'checked' : 'NOT checked'} · ${line.slice(0, 160)}`);
+    shown++;
+    toBubble({ t: 'state', status: saw ? 'Checked' : 'Not checked', mode: saw ? 'ok' : 'err', hint: line.slice(0, 200) });
+    if (settings.speak) say(line, { done: thenListen() });
+    hideBubble(settings.speak ? 4000 : Math.max(6000, line.length * 70));
+  } finally { handBusy = false; }
+}
+// The check after a command that ended well: the brain is woken with what ran, reads the real state, and returns the one
+// sentence you hear. → that sentence, or null when there is none (no brain, an error, more than 30 s).
+// Only its words are used, and only when it ran a read for them. Any move it returns instead is dropped here, so nothing
+// that needs a yes runs from a check.
+async function checkHand(what) {
+  const t0 = Date.now(), ms = checkMs(); let timer = null;
+  try {
+    if (!brainOn()) throw new Error('the old step is in use');
+    const who = whoList(), places = projects.list(sessions.list({ all: true })).slice(0, 40);
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error('the check took too long')), ms); }); // each read gives the brain more time (pipe/chief.js); this is the limit for the whole check
+    const p = await Promise.race([theBoss().happened([what, 'Nobody has told the user it is done. Check with a command that only reads whether the outcome is true, then say what you saw in one short sentence.'], who, {}, places, { timeout: ms }), late]);
+    const reply = p.action === 'chat' && p.ran?.length ? String(p.reply || '').trim() : ''; // words it wrote without running a read are not a check
+    brainLog({ woke: 'hand', action: p.action, reply: reply || undefined, ran: p.ran?.length ? p.ran : undefined, opened: p.opened, ms: p.ms });
+    return reply || null;
+  } catch (e) {
+    brainLog({ woke: 'hand', failed: e.message, ms: Date.now() - t0 });
+    return null;
+  } finally { clearTimeout(timer); }
 }
 
 // Hand a ChatGPT chat / Dot over to Claude Code: read the whole chat, write it to a file, and open Claude Code in Terminal on it.

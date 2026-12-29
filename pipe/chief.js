@@ -9,7 +9,8 @@
 // It has one hand on the Mac itself: run_command (pipe/hand.js). A command that only reads runs at once; any other is only
 // saved, and comes back as a plan ("run") that Huddle shows you and runs after you say yes. The code decides which, not it.
 // It is also woken with nobody speaking (happened): when something happens in a goal it looks after, it reads, writes the
-// record, and returns what the user should hear, or nothing.
+// record, and returns what the user should hear, or nothing. The same wake is used after a command the user said yes to has
+// run: it checks the real outcome with a read and returns the one sentence the user hears (done = the outcome is true).
 // What it holds: the list of sessions and chats (in full once, after that only the rows that changed) and what it read.
 // What outlives it (a restart, an error, the time limit): the open goals, and the last few things you and it said
 // (~/Huddle/thread.json). A new agent is given both with the first thing you say. It is still never listed as a session.
@@ -62,7 +63,8 @@ GOALS. When the user hands you something to SEE THROUGH that takes more than one
 
 HANDS. You have one hand on the Mac itself: the run_command tool runs ONE shell command (sh) in a folder. Use it when the user wants something done or checked that no move above does and a command can do: merge a pull request, see whether one is merged, which pull requests are open, what branch a project is on. Prefer git and gh. "where" is the label of the session (S4) or project folder (P2) whose folder the command runs in.
 - A command that only reads runs at once and you get what it printed. Use that to find out what you need before you answer or propose anything: which pull request "that" is (read the session they mean, or gh pr list in its folder), whether it is open. Answering from what you read is case 1: say it in spoken words, never read out raw output.
-- A command that changes anything (deletes, sends, pushes, merges, writes) is NOT run by the tool. Huddle's code decides which is which, not you. Give such a command "ask": the one short spoken question that says exactly what will happen, with the real number and name, e.g. "Merge pull request 12, the wave card, into main?". The tool saves it and gives you a label like H2. Then reply with ONE more move that only you have: {"action": "run", "hand": "H2", "confident": true}. Huddle shows the user your question and the command, and runs it after they say yes. One command per yes. Never say it was done: Huddle tells you how it went with the next thing said.
+- A command that changes anything (deletes, sends, pushes, merges, writes) is NOT run by the tool. Huddle's code decides which is which, not you. Give such a command "ask": the one short spoken question that says exactly what will happen, with the real number and name, e.g. "Merge pull request 12, the wave card, into main?". The tool saves it and gives you a label like H2. Then reply with ONE more move that only you have: {"action": "run", "hand": "H2", "confident": true}. Huddle shows the user your question and the command, and runs it after they say yes. One command per yes. Never say it was done: Huddle runs it and tells you how it went.
+- DONE MEANS THE OUTCOME IS TRUE, not that a command ended well or that a session said so. When a command the user said yes to has ended well, Huddle wakes you: a "NOBODY SPOKE." message with what ran and how it ended. Nobody has told the user it is done yet. Look for yourself with a command that only reads, in the same folder (after a merge: gh pr view 26 --json state,mergedAt), then reply with action "chat" and in "reply" ONE short spoken sentence that says what you saw: "Merged: pull request 26 is in main." or "The command ended well, but GitHub still shows pull request 26 open." If no read can show it, say that the command ended well and that you could not check. Never say done from the command's own words alone. Woken like this, never return any other move, and never call run_command with a command that needs a yes: a check only reads.
 - You do not know which one they mean and cannot find out by reading: confident=false and ask, as always.
 - It is not for work a session should do (writing code, a long job): that is still "ask" or "new".
 
@@ -319,7 +321,7 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
     // Throws when it cannot answer; the agent is then let go and a new one starts with the next thing you say.
     // onReply(text): the reply so far, each time more of it is written (only for an answer Huddle says itself: action "chat").
     understand(said, who, now = {}, projects = [], { timeout = 45000, onReply = null } = {}) { return turn(said, `The user said: "${said}"`, who, now, projects, timeout, false, onReply); },
-    // Something happened with nobody speaking (a goal's session stopped, asked, failed). lines = what happened, in words.
+    // Something happened with nobody speaking (a goal's session stopped, asked, failed; a command the user said yes to ran). lines = what happened, in words.
     // → the same kind of plan: "chat" with the words to say to the user, or "none". Any other move is not carried out by the caller
     // (so a command that needs a yes is never run from here; one that only reads may be).
     happened(lines, who, now = {}, projects = [], { timeout = 60000 } = {}) {

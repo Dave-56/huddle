@@ -258,8 +258,8 @@ const last = (sdk) => sdk.seen.got[sdk.seen.got.length - 1];
   }
   // 13. the hand (pipe/hand.js): a command that only reads runs at once; any other waits for the user's yes
   {
-    const runs = [], looked = [], saved = [];
-    const hand = { judge: require('./hand').judge, run: async (command, o) => { runs.push([command, o.cwd]); return /pr list/.test(command) ? { code: 0, out: '26\tThe wave card\twave-card\tOPEN', timedOut: false } : /sleepy/.test(command) ? { code: 137, out: '', timedOut: true } : { code: 1, out: 'no such thing', timedOut: false }; } };
+    const runs = [], looked = [], saved = []; let prState = '{"mergedAt":"2026-12-28T10:00:00Z","state":"MERGED"}'; // what the made-up GitHub says of pull request 26
+    const hand = { judge: require('./hand').judge, run: async (command, o) => { runs.push([command, o.cwd]); return /pr view/.test(command) ? { code: 0, out: prState, timedOut: false } : /pr list/.test(command) ? { code: 0, out: '26\tThe wave card\twave-card\tOPEN', timedOut: false } : /sleepy/.test(command) ? { code: 137, out: '', timedOut: true } : { code: 1, out: 'no such thing', timedOut: false }; } };
     const dir = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'huddle-chief-hand-'));
     const here = { ...tempo, cwd: dir }, f2 = [{ name: 'huddle', dir }, { name: 'gone', dir: require('node:path').join(dir, 'nope') }];
     let tools = null; const out = [];
@@ -268,6 +268,10 @@ const last = (sdk) => sdk.seen.got[sdk.seen.got.length - 1];
       if (/merge that pull request/.test(text)) { out.push(await t({ command: 'gh pr list', where: 'S1' })); out.push(await t({ command: 'gh pr merge 26 --squash', where: 'S1' })); out.push(await t({ command: 'gh pr merge 26 --squash', where: 'S1', ask: 'Merge pull request 26,   the wave card, into main?' })); return '{"action": "run", "hand": "h1", "confident": true}'; }
       if (/which are open/.test(text)) { out.push(await t({ command: 'gh pr list', where: 'P1' })); return '{"action": "chat", "reply": "One is open: the wave card.", "confident": true}'; }
       if (/odd ones/.test(text)) { for (const a of [{ command: 'ls', where: 'S3' }, { command: 'ls', where: 'S9' }, { command: 'ls', where: 'P2' }, { command: ' ' }, { command: 'ls sleepy' }, { command: 'cat x' }, { command: 'ls', where: '/etc' }]) out.push(await t(a)); return '{"action": "run", "hand": "H9", "confident": true}'; }
+      if (/NOBODY SPOKE[^]*Huddle ran `gh pr merge 26/.test(text)) { // woken after the command ran: it looks for itself, and (wrongly) tries the merge again
+        const saw = await t({ command: 'gh pr view 26 --json state,mergedAt', where: 'S1' }); out.push(saw); out.push(await t({ command: 'gh pr merge 26 --squash', where: 'S1', ask: 'Merge it again?' }));
+        if (/merge it again/.test(text)) return '{"action": "run", "hand": "H3", "confident": true}';
+        return /"state":"MERGED"/.test(saw) ? '{"action": "chat", "reply": "Merged: pull request 26 is in main.", "confident": true}' : '{"action": "chat", "reply": "The command ended well, but GitHub still shows pull request 26 open.", "confident": true}'; }
       if (/NOBODY SPOKE/.test(text)) { out.push(await t({ command: 'rm -rf build', ask: 'Delete the build folder?' })); return '{"action": "chat", "reply": "The build folder is in the way.", "confident": true}'; }
       return '{"action": "chat", "reply": "ok", "confident": true}';
     }) };
@@ -287,6 +291,22 @@ const last = (sdk) => sdk.seen.got[sdk.seen.got.length - 1];
     ok('a "run" move for a label that was never saved carries no command', p.action === 'run' && p.hand === null, p.hand);
     out.length = 0; runs.length = 0; p = await cH.happened(['Group 1 "Build" stopped: the build folder is in the way.'], [here, landing, chat], {}, f2);
     ok('woken with nobody speaking, a command that changes something is still only saved', runs.length === 0 && /^NOT run:/.test(out[0]) && p.action === 'chat', out[0]);
+    // the eyes: after a command the user said yes to ended well, it is woken and checks the outcome with a read before anything is called done
+    const ranLine = (more = '') => `The user said yes to "Merge pull request 26, the wave card, into main?". Huddle ran \`gh pr merge 26 --squash\` in ${dir}: it ended well. It printed: ✓ Squashed and merged pull request #26${more}`;
+    out.length = 0; runs.length = 0; p = await cH.happened([ranLine()], [here, landing, chat], {}, f2);
+    ok('woken after a command ran: it looks at the real state with a read, in that folder, which runs without a yes', runs.length === 1 && runs[0][0] === 'gh pr view 26 --json state,mergedAt' && runs[0][1] === dir && /^Ran in .*: exit 0\.\n\{"mergedAt"/.test(out[0]) && p.ran.join() === 'gh pr view 26 --json state,mergedAt', { runs, out: out[0] });
+    ok('the outcome is true: what comes back is its checked sentence for the user', p.action === 'chat' && p.reply === 'Merged: pull request 26 is in main.', p);
+    ok('during the check a command that needs a yes is not run, only saved', runs.length === 1 && /^NOT run: "gh pr merge" is not known to only read/.test(out[1]), out[1]);
+    prState = '{"mergedAt":null,"state":"OPEN"}'; out.length = 0; runs.length = 0; p = await cH.happened([ranLine()], [here, landing, chat], {}, f2);
+    ok('the command ended well but the outcome is NOT true: it says what it saw, not "done"', p.action === 'chat' && p.reply === 'The command ended well, but GitHub still shows pull request 26 open.' && runs.length === 1, p);
+    out.length = 0; runs.length = 0; p = await cH.happened([ranLine(' (merge it again)')], [here, landing, chat], {}, f2);
+    ok('a move it returns when woken is only a plan: nothing ran but the read, and the caller drops it', p.action === 'run' && runs.length === 1 && runs[0][0] === 'gh pr view 26 --json state,mergedAt', { action: p.action, runs });
+    {
+      const never = fake(() => new Promise(() => {})), cN = chief.start({ sdk: never, read: () => null, hand, thread: { load: () => [], save() {} } });
+      let err = null; try { await cN.happened([ranLine()], [here], {}, f2, { timeout: 30 }); } catch (e) { err = e; }
+      ok('a check that gets no answer in time throws "took too long", so the caller can say it could not check', err?.message === 'took too long' && !cN.busy(), err && err.message);
+    }
+    ok('it is told the rule: done means the outcome is true; after a command ran, check with a read and say what you saw', /DONE MEANS THE OUTCOME IS TRUE, not that a command ended well/.test(chief.SYSTEM) && /Look for yourself with a command that only reads/.test(chief.SYSTEM) && /says what you saw/.test(chief.SYSTEM) && /never call run_command with a command that needs a yes/.test(chief.SYSTEM));
     ok('it is told how the hand works: reads at once, the rest through the "run" move after a yes, never "done"', /HANDS\. You have one hand on the Mac itself/.test(chief.SYSTEM) && /\{"action": "run", "hand": "H2", "confident": true\}/.test(chief.SYSTEM) && /Never say it was done/.test(chief.SYSTEM));
     cH.close(); require('node:fs').rmSync(dir, { recursive: true, force: true });
   }
