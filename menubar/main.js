@@ -694,7 +694,7 @@ function openTurn() {
       t.started = true; t.at = call.heardAt = Date.now(); keyless = true; shown++;
       listening = t.handle = { stop: () => t.lv.stop() }; // ⌥ let go, Esc, a click: what you said so far is handed over (and dropped if it was a cancel)
       if (decision) decision.at = Date.now();
-      trace('you started', micState()); callWave();
+      trace('you started', micState()); callWave(); warmBrain();
     },
     onPartial(text) { if (mine()) toBubble({ t: 'partial', text }); },
     onHeard(text, ms) {
@@ -988,13 +988,17 @@ function planWords(p) {
   if (p.action === 'none') return 'not meant for Huddle, ignored';
   return String(p.action);
 }
+// Start the brain's agent before you have said anything, so your first sentence does not wait for it to start: when
+// Huddle starts, and again each time you begin to talk (after an error the old agent is gone). No Claude call is made.
+// brain.log then has "started": how long a turn still waited for the agent (about 0 when this worked).
+function warmBrain() { if (!brainOn() || process.env.HUDDLE_DEV || process.env.HUDDLE_SNAPSHOT || process.env.HUDDLE_SELFTEST) return; try { theBoss().warm?.(); } catch (e) { dbg('warm', e.message); } }
 async function think(said, who, now, places) {
   thoughtBy = brainOn() ? 'brain' : 'old step';
   if (!brainOn()) return brain.understand(said, who, now, places);
   const t0 = Date.now();
   try {
     const p = await theBoss().understand(said, who, now, places);
-    brainLog({ said, action: p.action, goal: p.goal?.id, to: p.to?.name, reply: p.reply || undefined, message: p.action === 'chat' ? undefined : p.message, confident: p.confident, card: decision?.from, keyless: keyless || undefined, opened: p.opened, chats: p.chats?.length ? p.chats : undefined, ms: p.ms, first: p.first ?? undefined, sentence: p.sentence ?? undefined, waited: Date.now() - t0 - p.ms }); // first / sentence: when the reply's first words and first whole sentence were written
+    brainLog({ said, action: p.action, goal: p.goal?.id, to: p.to?.name, reply: p.reply || undefined, message: p.action === 'chat' ? undefined : p.message, confident: p.confident, card: decision?.from, started: p.started > 50 ? p.started : undefined, keyless: keyless || undefined, opened: p.opened, chats: p.chats?.length ? p.chats : undefined, ms: p.ms, first: p.first ?? undefined, sentence: p.sentence ?? undefined, waited: Date.now() - t0 - p.ms }); // first / sentence: when the reply's first words and first whole sentence were written
     return p;
   } catch (e) {
     brainLog({ said, failed: e.message, ms: Date.now() - t0 });
@@ -1025,7 +1029,7 @@ async function act(said, ready = null) { // ready = the plan, when the streaming
   }
   if (my !== routing) return;
   dbg('plan', JSON.stringify({ said, action: p.action, goal: p.goal?.id, from: p.from?.name, to: p.to?.name, members: p.members.map(x => x.name), job: p.job && { doer: p.job.doer.name, task: p.job.task }, answer: p.answer?.kind, confident: p.confident, q: p.question }));
-  tell(`${ready ? 'gemini' : thoughtBy}: ${planWords(p)}${p.opened?.length ? ` · read ${p.opened.join(', ')}` : ''}${p.ms ? ` · ${secs(p.ms)}` : ''}`);
+  tell(`${ready ? 'gemini' : thoughtBy}: ${planWords(p)}${p.opened?.length ? ` · read ${p.opened.join(', ')}` : ''}${p.ms ? ` · ${secs(p.ms)}` : ''}${p.started > 50 ? ` (${secs(p.started)} of it starting the brain)` : ''}`);
   if (p.action === 'close') { if (call.active) return endCall('you said so'); toBubble({ t: 'state', status: 'Closed', mode: '', hint: '' }); return hideBubble(1500); }
   if (p.action === 'none') { toBubble({ t: 'partial', text: '' }); if (!call.active) hideBubble(0); return; } // not said to Huddle (someone else in the room): nothing happens
   if (decision && p.action === 'cancel') return putAside();
@@ -1267,6 +1271,7 @@ function watchOption() { // may be called again (onboarding's "Check again"): a 
       if (ev.t === 'ready' && 'access' in ev) keys.access = !!ev.access;
       if (ev.t === 'error' && ev.msg === 'permission') keys.access = false;
       if (['down', 'up', 'cancel', 'ready', 'error'].includes(ev.t)) trace('key ' + ev.t, ev.t === 'ready' || ev.t === 'error' ? { access: ev.access, msg: ev.msg } : {});
+      if (ev.t === 'down') warmBrain();
       if (ev.t === 'down') { optDown = true; if (call.active && mic) { if (speakingNow) { voice.stopSaying(); talking = false; } continue; } /* hands-free: you are already heard (⌥ stops Huddle talking; letting go sends at once) */ try { startVoice({ hold: true }); } catch (e) { trace('mic crashed', { msg: String(e.stack || e).slice(0, 600) }); throw e; } }
       if (ev.t === 'up') keyUpAt = Date.now();
       if (ev.t === 'up' || ev.t === 'cancel') { optDown = false; if (onOptUp) { const f = onOptUp; onOptUp = null; if (ev.t === 'up') f(); continue; } }
@@ -1398,6 +1403,7 @@ app.whenReady().then(() => {
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   bubble = new BrowserWindow({ ...common, width: BW, height: BH, focusable: false, webPreferences: { preload: path.join(__dirname, 'bubble-preload.js'), contextIsolation: true } });
   startSpeaker();
+  setTimeout(warmBrain, 2000); // a moment after the windows are up, so starting Huddle itself is not slowed
   bubble.loadFile('bubble.html');
   bubble.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   if (process.env.HUDDLE_SNAPSHOT) { // dev only: render the dropdown (or bubble) to a PNG and quit
