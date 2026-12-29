@@ -6,6 +6,8 @@
 // history by topic, pipe/history.js). It writes ONE thing, Huddle's own goal record (pipe/goals.js): plan_goal and update_goal.
 // Every built-in tool is off, so it cannot send, wake, start or change anything else; starting a goal's sessions is a plan
 // ("start_goal") that Huddle's own code carries out after you say yes.
+// It has one hand on the Mac itself: run_command (pipe/hand.js). A command that only reads runs at once; any other is only
+// saved, and comes back as a plan ("run") that Huddle shows you and runs after you say yes. The code decides which, not it.
 // It is also woken with nobody speaking (happened): when something happens in a goal it looks after, it reads, writes the
 // record, and returns what the user should hear, or nothing.
 // What it holds: the list of sessions and chats (in full once, after that only the rows that changed) and what it read.
@@ -20,10 +22,11 @@ const path = require('node:path');
 const brain = require('./brain');
 const sessions = require('./sessions');
 const goalsFile = require('./goals');
+const theHand = require('./hand');
 
 const MODEL = () => process.env.HUDDLE_CHIEF_MODEL || 'sonnet';
 const TOOL = 'mcp__brain__read_session';
-const TOOLS = [TOOL, 'mcp__brain__find_chats', 'mcp__brain__read_chat', 'mcp__brain__plan_goal', 'mcp__brain__update_goal']; // three read; the last two write Huddle's own goal record, nothing else
+const TOOLS = [TOOL, 'mcp__brain__find_chats', 'mcp__brain__read_chat', 'mcp__brain__plan_goal', 'mcp__brain__update_goal', 'mcp__brain__run_command']; // three read; two write Huddle's own goal record; the last runs a command that only reads (pipe/hand.js)
 const NOTES = 20; // lines it gets about what happened while it was not asked
 const KEPT = 8, KEPT_MS = 2 * 3600000; // the thread a new agent is given: the last 8 exchanges, none older than two hours
 
@@ -57,6 +60,12 @@ GOALS. When the user hands you something to SEE THROUGH that takes more than one
 - Sending an answer or more instructions to a group's session is the usual "ask" move to that session.
 - Huddle wakes you BY ITSELF when something happens in a goal: a message that ends with "NOBODY SPOKE." and what happened. Nobody is waiting for a plan then. Read the session if what it said is not enough (read_session), write down what is now true (update_goal: done, or not done with what is left), and reply with action "chat" and in "reply" what the user should hear: one to three short spoken sentences saying which part, what happened, how much of the goal is left, and, when something is needed from them, what you would do and why. Reply {"action": "none"} only when the message says the user already heard that answer and it changes nothing for the goal. When woken, never return any other move: nothing is sent without the user.
 
+HANDS. You have one hand on the Mac itself: the run_command tool runs ONE shell command (sh) in a folder. Use it when the user wants something done or checked that no move above does and a command can do: merge a pull request, see whether one is merged, which pull requests are open, what branch a project is on. Prefer git and gh. "where" is the label of the session (S4) or project folder (P2) whose folder the command runs in.
+- A command that only reads runs at once and you get what it printed. Use that to find out what you need before you answer or propose anything: which pull request "that" is (read the session they mean, or gh pr list in its folder), whether it is open. Answering from what you read is case 1: say it in spoken words, never read out raw output.
+- A command that changes anything (deletes, sends, pushes, merges, writes) is NOT run by the tool. Huddle's code decides which is which, not you. Give such a command "ask": the one short spoken question that says exactly what will happen, with the real number and name, e.g. "Merge pull request 12, the wave card, into main?". The tool saves it and gives you a label like H2. Then reply with ONE more move that only you have: {"action": "run", "hand": "H2", "confident": true}. Huddle shows the user your question and the command, and runs it after they say yes. One command per yes. Never say it was done: Huddle tells you how it went with the next thing said.
+- You do not know which one they mean and cannot find out by reading: confident=false and ask, as always.
+- It is not for work a session should do (writing code, a long job): that is still "ask" or "new".
+
 Sessions and chats have labels like S7 that never change while we talk. Where the reply format says "number" for a session or chat, give its label as a string ("S7"). A project folder keeps its P-number.
 You are sent the whole list once; after that only the rows that changed. A row you were sent before and not since is still as it was.
 
@@ -76,12 +85,14 @@ function claudeBin() {
 
 // sdk = { query, tool, createSdkMcpServer } and read = (id, { part }) → { text } | null, so a test can stand in for both.
 // chats = { find(words), read(id, { part }) }: the user's ChatGPT history (pipe/history.js).
-function start({ sdk = null, read = sessions.conversation, chats = null, goals = goalsFile, thread = diskThread, model = MODEL(), log = () => {}, onRead = () => {} } = {}) {
+// hand = { judge(command), run(command, { cwd }) }: the Mac itself (pipe/hand.js).
+function start({ sdk = null, read = sessions.conversation, chats = null, goals = goalsFile, hand = theHand, thread = diskThread, model = MODEL(), log = () => {}, onRead = () => {} } = {}) {
   const web = () => chats || require('./history');
   const found = []; let chatsRead = []; // found: the chats find_chats has shown, C1, C2, …  chatsRead: the ones opened for this sentence
   let q = null, inbox = [], wake = null, waiting = null, chain = Promise.resolve();
   let labels = new Map(), order = [], folders = [], notes = [], opened = [];
   let goalsWas = null; // the goals as the agent last saw them
+  const hands = new Map(); let handN = 0, ran = []; // hands: commands that wait for the user's yes, H1, H2, …  ran: the ones run for this sentence
   let kept = thread.load().filter(t => t && Date.now() - t.at < KEPT_MS).slice(-KEPT);
 
   // One part of one session's conversation, for the tool. Never throws: it says in words what it could not do.
@@ -152,6 +163,31 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
     } catch (e) { return `Could not write that down: ${e.message}`; }
   }
 
+  // The hand. A command that only reads is run and its output returned; any other is saved for the user's yes, never run here.
+  async function runCommand({ command, where, ask }) {
+    more();
+    const cmd = String(command || '').trim();
+    if (!cmd) return 'Give the command to run.';
+    let dir = os.homedir();
+    if (where) {
+      const l = String(where).trim(), w = /^S\d+$/i.test(l) ? sessionAt(l) : null, f = /^P\d+$/i.test(l) ? folders[Number(l.slice(1)) - 1] : null;
+      dir = w ? (w.workdir || w.cwd) : f ? f.dir : null;
+      if (!dir) return w ? `"${w.name}" has no folder on this Mac. Use a project folder label, like P2.` : `"${where}" is not a session or project folder on the list. Use a label like S3 or P2, or leave "where" out for the home folder.`;
+    }
+    if (!fs.existsSync(dir)) return `The folder ${dir} is not on this Mac any more.`;
+    const j = hand.judge(cmd);
+    if (!j.free) {
+      const line = String(ask || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+      if (!line) return `NOT run: ${j.why}, so it needs the user's yes. Call run_command again with the same command and "ask": the one short spoken question that says exactly what will happen.`;
+      const id = `H${++handN}`; hands.set(id, { id, command: cmd, dir, ask: line });
+      return `NOT run: ${j.why}, so it waits for the user's yes. Saved as ${id}.\n\nNow reply with {"action": "run", "hand": "${id}", "confident": true}. Huddle shows the user "${line}" with the command, and runs it after they say yes.`;
+    }
+    onRead({ name: cmd, kind: 'command' });
+    const r = await hand.run(cmd, { cwd: dir }); more();
+    ran.push(cmd);
+    return `Ran in ${dir}: ${r.timedOut ? 'stopped, it took too long' : `exit ${r.code}`}.\n${r.out || '(it printed nothing)'}`;
+  }
+
   async function open() {
     const k = sdk || await import('@anthropic-ai/claude-agent-sdk').catch((e) => { throw Object.assign(new Error(`The brain's SDK is not installed (run npm install in pipe): ${e.message}`), { unavailable: true }); });
     const z = sdk ? null : require('zod').z;
@@ -172,7 +208,10 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
           session: z.string().optional().describe('label of a session that ALREADY exists and should take this group, e.g. "S4"; leave out to have a new one started') })).describe('1 to 12 groups') } : { goal: 'string', groups: 'array' }, say(planGoal)),
       k.tool('update_goal', "Write down what is now true of a goal Huddle looks after: a group is done or not done, a note on what is left, or the whole goal is closed or dropped. Writes only Huddle's own record; no session is told.",
         z ? { goal: z.string().describe('its label, e.g. "G2"'), group: z.number().optional().describe('the group number'), state: z.enum(['done', 'not done']).optional(),
-          note: z.string().optional().describe('one short line: what is left, or what it is waiting for'), close: z.enum(['done', 'dropped']).optional().describe('close the whole goal') } : { goal: 'string', group: 'number?', state: 'string?', note: 'string?', close: 'string?' }, say(updateGoal))];
+          note: z.string().optional().describe('one short line: what is left, or what it is waiting for'), close: z.enum(['done', 'dropped']).optional().describe('close the whole goal') } : { goal: 'string', group: 'number?', state: 'string?', note: 'string?', close: 'string?' }, say(updateGoal)),
+      k.tool('run_command', "Run ONE shell command (sh) on the user's Mac. A command that only reads (ls, cat, grep, git status/log/diff, gh pr list/view/checks, …) runs at once and you get what it printed. Any other command (anything that deletes, sends, pushes, merges or writes) is NOT run: it is saved, and you return the \"run\" move so Huddle can show it to the user and run it after their yes. Huddle's code decides which is which.",
+        z ? { command: z.string().describe('the command, e.g. "gh pr list" or "gh pr merge 12 --squash"'), where: z.string().optional().describe('label of the session ("S4") or project folder ("P2") whose folder it runs in; leave out for the home folder'),
+          ask: z.string().optional().describe('needed when the command changes anything: the one short spoken question that says exactly what will happen, e.g. "Merge pull request 12 into main?"') } : { command: 'string', where: 'string?', ask: 'string?' }, say(runCommand))];
     const dir = path.join(os.tmpdir(), 'huddle-chief'); fs.mkdirSync(dir, { recursive: true }); // a "-T-huddle-" folder: never listed as a session
     const bin = sdk ? null : claudeBin();
     if (!sdk && !bin) throw Object.assign(new Error('The claude command is not installed on this Mac.'), { unavailable: true });
@@ -180,7 +219,7 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
     async function* said() { while (!mine.closed) { if (!inbox.length) await new Promise(r => (wake = r)); while (inbox.length) yield inbox.shift(); } }
     q = k.query({ prompt: said(), options: {
       model, systemPrompt: SYSTEM, cwd: dir,
-      tools: [], mcpServers: { brain: k.createSdkMcpServer({ name: 'brain', tools }) }, allowedTools: TOOLS, strictMcpConfig: true, // its own five tools, nothing else
+      tools: [], mcpServers: { brain: k.createSdkMcpServer({ name: 'brain', tools }) }, allowedTools: TOOLS, strictMcpConfig: true, // its own six tools, nothing else
       includePartialMessages: true, // its answer as it is written, so Huddle can start speaking at the first sentence (onReply)
       settingSources: [], persistSession: false, effort: process.env.HUDDLE_CHIEF_EFFORT || 'low',
       ...(bin && { pathToClaudeCodeExecutable: bin }),
@@ -262,13 +301,15 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
       job: j.job && n(j.job.doer) ? { ...j.job, doer: n(j.job.doer) } : null,
       answer: j.answer ? { ...j.answer, pick: n(j.answer.pick) } : null }, all, folders, said);
     if (p.action === 'start_goal') { try { p.goal = goals.get(j.goal); } catch { p.goal = null; } } // the record as saved: Huddle reads it back and starts it
+    if (p.action === 'run') p.hand = hands.get(String(j.hand || '').toUpperCase()) || null; // the command as saved, never as the plan words it: Huddle shows it and runs it after yes
     return p;
   }
   // What a new agent will be told of this exchange.
   function keep(said, p) {
     const to = p.to?.name ? ` to "${p.to.name}"` : '';
     const did = p.action === 'none' ? 'you chose to say nothing' : p.action === 'chat' ? `you answered: "${short(p.reply, 300)}"` : !p.confident && p.question ? `you asked back: "${short(p.question, 200)}"`
-      : p.action === 'start_goal' ? `you planned goal ${p.goal?.id || '?'} and Huddle asked them to say yes` : `you returned "${p.action}"${to}${['ask', 'new', 'huddle', 'handoff'].includes(p.action) ? `: "${short(p.message, 200)}"` : ''}`;
+      : p.action === 'start_goal' ? `you planned goal ${p.goal?.id || '?'} and Huddle asked them to say yes`
+      : p.action === 'run' ? `you proposed the command \`${short(p.hand?.command, 200)}\` and Huddle asked them "${short(p.hand?.ask, 200)}"` : `you returned "${p.action}"${to}${['ask', 'new', 'huddle', 'handoff'].includes(p.action) ? `: "${short(p.message, 200)}"` : ''}`;
     kept = [...kept, { at: Date.now(), said: short(said, 300), did }].filter(t => Date.now() - t.at < KEPT_MS).slice(-KEPT);
     thread.save(kept);
   }
@@ -279,7 +320,8 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
     // onReply(text): the reply so far, each time more of it is written (only for an answer Huddle says itself: action "chat").
     understand(said, who, now = {}, projects = [], { timeout = 45000, onReply = null } = {}) { return turn(said, `The user said: "${said}"`, who, now, projects, timeout, false, onReply); },
     // Something happened with nobody speaking (a goal's session stopped, asked, failed). lines = what happened, in words.
-    // → the same kind of plan: "chat" with the words to say to the user, or "none". Any other move is not carried out by the caller.
+    // → the same kind of plan: "chat" with the words to say to the user, or "none". Any other move is not carried out by the caller
+    // (so a command that needs a yes is never run from here; one that only reads may be).
     happened(lines, who, now = {}, projects = [], { timeout = 60000 } = {}) {
       const what = lines.map(l => `- ${short(l, 900)}`).join('\n');
       return turn(`(nobody spoke; Huddle woke you) ${short(lines.join(' '), 260)}`, `NOBODY SPOKE. Huddle woke you because this happened:\n${what}`, who, now, projects, timeout, true);
@@ -306,7 +348,7 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
   }
   function turn(said, tail, who, now, projects, timeout, woken = false, onReply = null) {
       const run = async () => {
-        const t0 = Date.now(); opened = []; chatsRead = [];
+        const t0 = Date.now(); opened = []; chatsRead = []; ran = [];
         try {
           await ready(); const started = Date.now() - t0; // how long this turn waited for the agent to start (about 0 when it was started ahead: warm)
           let first = null, sentence = null; // when the reply's first words, and its first whole sentence, were there
@@ -318,7 +360,7 @@ Now reply with {"action": "start_goal", "goal": "${g.id}", "confident": true}. H
           };
           const p = plan(await ask(message(tail, who, now, projects), timeout, onText), woken ? '' : said);
           keep(said, p);
-          return { ...p, opened: [...opened], chats: [...chatsRead], ms: Date.now() - t0, first, sentence, started }; // chats: the ChatGPT chats it read for this plan
+          return { ...p, opened: [...opened], chats: [...chatsRead], ran: [...ran], ms: Date.now() - t0, first, sentence, started }; // chats: the ChatGPT chats it read for this plan
         } catch (e) { reset(); throw e; }
       };
       return (chain = chain.then(run, run));
@@ -331,6 +373,6 @@ if (require.main === module) (async () => {
   const about = require('./map').about();
   const who = sessions.list().slice(0, 40).map(s => ({ kind: 'session', ...s, about: about[s.id]?.about || '' }));
   const c = start({ log: (m) => console.error(m), onRead: (w) => console.error(`reading ${w.name}…`) });
-  for (const said of process.argv.slice(2)) { const p = await c.understand(said, who); console.log(JSON.stringify({ said, action: p.action, to: p.to?.name, reply: p.reply, message: p.action === 'chat' ? undefined : p.message, opened: p.opened, ms: p.ms, first: p.first, sentence: p.sentence }, null, 1)); }
+  for (const said of process.argv.slice(2)) { const p = await c.understand(said, who); console.log(JSON.stringify({ said, action: p.action, to: p.to?.name, reply: p.reply, message: p.action === 'chat' ? undefined : p.message, hand: p.hand || undefined, opened: p.opened, ran: p.ran, ms: p.ms, first: p.first, sentence: p.sentence }, null, 1)); }
   c.close();
 })().catch(e => { console.error(e.message); process.exit(1); });

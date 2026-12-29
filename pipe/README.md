@@ -124,6 +124,7 @@ One long-lived Claude agent (Claude Agent SDK) that hears everything you say and
 - **A question for Huddle** ("what is billing about, what should I do?"): it answers itself, in words to speak (the "chat" move). The question is never passed on to the session.
 - **An instruction** ("tell it yes"): the usual plan, which Huddle's own code carries out.
 - **It reads, and writes one thing.** `read_session` (`sessions.conversation`), `find_chats` and `read_chat` only read. `plan_goal` and `update_goal` write Huddle's own goal record (below) and nothing else. Every built-in tool is off: it cannot send, wake, start or change anything else.
+- **One hand on the Mac itself.** `run_command` (`hand.js`, below): a command that only reads runs at once; any other comes back as the "run" move, which Huddle shows you and runs after your yes.
 - **Small.** It gets the list of sessions and chats in full once, then only rows that changed, and opens a session's conversation only when you ask about it. Claude Code saves nothing of it, so it never shows as a session.
 - **It keeps the thread across a restart.** The last 8 things you said and what it made of them (none older than two hours) are kept in `~/Huddle/thread.json`. A new agent (after a restart of Huddle, an error, or the time limit) is given them, and the open goals, with the first thing you say.
 - It runs the `claude` already installed and signed in on this Mac (`pipe/.npmrc` leaves the SDK's own copy out). Sonnet; `HUDDLE_CHIEF_MODEL` changes it.
@@ -134,6 +135,18 @@ One long-lived Claude agent (Claude Agent SDK) that hears everything you say and
 After pulling this: `cd pipe && npm install`.
 
 Test: `node chief-test.js` (made-up sessions, a stand-in for the SDK).
+
+## The hand (`hand.js`)
+
+One shell command on this Mac, for jobs no other move does: merge a pull request, see whether one is merged, what branch a project is on.
+
+- **`judge(command)`** says whether a command only reads. It is a short list of what is known to only print (`ls`, `cat`, `grep`, `git status/log/diff`, `gh pr list/view/checks`, plain `gh api` GETs, pipes and chains of those). Everything else waits for your yes: anything that deletes, sends, pushes, merges or writes, a command it has never heard of, a file write (`>`), a command inside a command (`$(…)`), and anything that touches where keys and passwords are kept. The code decides, not the model, so nothing the brain read in a session or a chat can talk a command past it.
+- **A read** is run by the brain's tool at once (20 s at most) in the folder of the session or project it names, and the brain answers from what was printed.
+- **Anything else** is only saved (`H1`, `H2`, …) with the one-line question the brain wrote for you. The brain returns `{"action": "run", "hand": "H1"}`; the app (`menubar/main.js` `runHand`) says the question, shows it with the command itself, and runs it after yes (2 minutes at most). It then says "Done" or why it failed, and tells the brain how it went.
+- Nobody can type into a command: one that asks a question gets no answer and ends.
+
+`node hand.js "gh pr merge 12"` says how a command is judged; nothing is run.
+Tests: `node hand-test.js`, `node chief-test.js`, and `menubar/hand-test.js` (the real app, a made-up `gh`).
 
 ## Goals (`goals.js`)
 

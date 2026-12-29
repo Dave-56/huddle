@@ -43,7 +43,7 @@ const last = (sdk) => sdk.seen.got[sdk.seen.got.length - 1];
 
   let p = await c.understand('what is tempo about, what should I do?', who, { pending: { text: 'tempo asks: Create a Monid account?' } }, folders);
   const o = sdk.seen.options;
-  ok('the agent has five tools of its own (three read, two write the goal record); every built-in tool is off', Array.isArray(o.tools) && o.tools.length === 0 && o.allowedTools.join() === 'mcp__brain__read_session,mcp__brain__find_chats,mcp__brain__read_chat,mcp__brain__plan_goal,mcp__brain__update_goal' && Object.keys(o.mcpServers).join() === 'brain' && o.mcpServers.brain.tools.map(t => t.name).join() === 'read_session,find_chats,read_chat,plan_goal,update_goal' && o.strictMcpConfig === true, o.allowedTools);
+  ok('the agent has six tools of its own (three read, two write the goal record, one is the hand); every built-in tool is off', Array.isArray(o.tools) && o.tools.length === 0 && o.allowedTools.join() === 'mcp__brain__read_session,mcp__brain__find_chats,mcp__brain__read_chat,mcp__brain__plan_goal,mcp__brain__update_goal,mcp__brain__run_command' && Object.keys(o.mcpServers).join() === 'brain' && o.mcpServers.brain.tools.map(t => t.name).join() === 'read_session,find_chats,read_chat,plan_goal,update_goal,run_command' && o.strictMcpConfig === true, o.allowedTools);
   ok('it reads no settings and its conversation is not saved by Claude Code, so it is never listed as a session', o.settingSources.length === 0 && o.persistSession === false && /huddle-chief$/.test(o.cwd));
   ok('what it is told to be: the moves and the reply format of the old step, and never to pass a question on', o.systemPrompt === chief.SYSTEM && chief.SYSTEM.includes(require('./brain').CAN) && chief.SYSTEM.includes(require('./brain').FORMAT) && /NEVER pass their question on to the session/.test(chief.SYSTEM));
   ok('the first thing said carries the whole list, with labels, and the folders', /Sessions and chats:\nS1\. \[Claude session\] "tempo" \| waiting.*needs the user: Create a Monid account\?.*\nS2\. \[Codex session\] "landing page".*\nS3\. \[ChatGPT chat\] "Pricing ideas"/.test(sdk.seen.got[0]) && /P1\. huddle\nP2\. bible-trivia/.test(sdk.seen.got[0]), sdk.seen.got[0]);
@@ -255,6 +255,40 @@ const last = (sdk) => sdk.seen.got[sdk.seen.got.length - 1];
     ok('warm() never throws: the reason is logged', !threw && logs.some(l => l === 'warm: no SDK here'), logs.slice(-2));
     let err = null; try { await bad.understand('hello', who, {}, folders); } catch (e) { err = e; }
     ok('and the first thing said meets the same failure, as before', !!err && /no SDK here/.test(err.message), err && err.message);
+  }
+  // 13. the hand (pipe/hand.js): a command that only reads runs at once; any other waits for the user's yes
+  {
+    const runs = [], looked = [], saved = [];
+    const hand = { judge: require('./hand').judge, run: async (command, o) => { runs.push([command, o.cwd]); return /pr list/.test(command) ? { code: 0, out: '26\tThe wave card\twave-card\tOPEN', timedOut: false } : /sleepy/.test(command) ? { code: 137, out: '', timedOut: true } : { code: 1, out: 'no such thing', timedOut: false }; } };
+    const dir = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'huddle-chief-hand-'));
+    const here = { ...tempo, cwd: dir }, f2 = [{ name: 'huddle', dir }, { name: 'gone', dir: require('node:path').join(dir, 'nope') }];
+    let tools = null; const out = [];
+    const sdkH = { ...fake(async (text) => {
+      const t = (a) => tools.run_command(a);
+      if (/merge that pull request/.test(text)) { out.push(await t({ command: 'gh pr list', where: 'S1' })); out.push(await t({ command: 'gh pr merge 26 --squash', where: 'S1' })); out.push(await t({ command: 'gh pr merge 26 --squash', where: 'S1', ask: 'Merge pull request 26,   the wave card, into main?' })); return '{"action": "run", "hand": "h1", "confident": true}'; }
+      if (/which are open/.test(text)) { out.push(await t({ command: 'gh pr list', where: 'P1' })); return '{"action": "chat", "reply": "One is open: the wave card.", "confident": true}'; }
+      if (/odd ones/.test(text)) { for (const a of [{ command: 'ls', where: 'S3' }, { command: 'ls', where: 'S9' }, { command: 'ls', where: 'P2' }, { command: ' ' }, { command: 'ls sleepy' }, { command: 'cat x' }, { command: 'ls', where: '/etc' }]) out.push(await t(a)); return '{"action": "run", "hand": "H9", "confident": true}'; }
+      if (/NOBODY SPOKE/.test(text)) { out.push(await t({ command: 'rm -rf build', ask: 'Delete the build folder?' })); return '{"action": "chat", "reply": "The build folder is in the way.", "confident": true}'; }
+      return '{"action": "chat", "reply": "ok", "confident": true}';
+    }) };
+    const q0 = sdkH.query; sdkH.query = (a) => { tools = Object.fromEntries(a.options.mcpServers.brain.tools.map(t => [t.name, (x) => t.handler(x).then(r => r.content[0].text)])); return q0(a); };
+    const cH = chief.start({ sdk: sdkH, read: () => null, hand, onRead: (w) => looked.push(w), thread: { load: () => [], save: (l) => saved.push(l) } });
+    let p = await cH.understand('merge that pull request', [here, landing, chat], {}, f2);
+    ok('a command that only reads is run at once, in the folder of the session it names, and its output comes back', runs.length === 1 && runs[0][0] === 'gh pr list' && runs[0][1] === dir && /^Ran in .*: exit 0\.\n26\tThe wave card/.test(out[0]) && looked.some(w => w.kind === 'command' && w.name === 'gh pr list'), out[0]);
+    ok('a command that changes something is NOT run; without the question for the user it is not even saved', runs.length === 1 && /^NOT run: "gh pr merge" is not known to only read, so it needs the user\'s yes\. Call run_command again/.test(out[1]), out[1]);
+    ok('with the question it is saved under a label, and the agent is told to return the "run" move', /^NOT run: .*Saved as H1\.\n\nNow reply with \{"action": "run", "hand": "H1", "confident": true\}/.test(out[2]) && runs.length === 1, out[2]);
+    ok('the plan carries the command as saved (command, folder, question), for Huddle to show and run after yes', p.action === 'run' && p.hand.command === 'gh pr merge 26 --squash' && p.hand.dir === dir && p.hand.ask === 'Merge pull request 26, the wave card, into main?' && p.ran.join() === 'gh pr list', p.hand);
+    ok('a new agent would be told what was proposed, not that it was done', /you proposed the command `gh pr merge 26 --squash` and Huddle asked them "Merge pull request 26, the wave card, into main\?"/.test(saved[saved.length - 1].slice(-1)[0].did), saved[saved.length - 1]);
+    out.length = 0; p = await cH.understand('which are open?', [here, landing, chat], {}, f2);
+    ok('a question about the Mac: it reads with a command (a project folder by label) and answers itself', p.action === 'chat' && /wave card/.test(p.reply) && p.ran.join() === 'gh pr list' && runs[1][1] === dir && !p.hand, p);
+    out.length = 0; runs.length = 0; p = await cH.understand('odd ones', [here, landing, chat], {}, f2);
+    ok('what it cannot do it says in words: a browser chat or an unknown label has no folder, a folder that is gone, no command, a path instead of a label', /"Pricing ideas" has no folder on this Mac/.test(out[0]) && /"S9" is not a session or project folder/.test(out[1]) && /nope is not on this Mac any more/.test(out[2]) && out[3] === 'Give the command to run.' && /"\/etc" is not a session or project folder/.test(out[6]), out);
+    ok('a read that took too long, or failed, comes back as that; with no "where" it runs in the home folder', /stopped, it took too long\.\n\(it printed nothing\)/.test(out[4]) && /exit 1\.\nno such thing/.test(out[5]) && runs[0][1] === require('node:os').homedir(), out.slice(4, 6));
+    ok('a "run" move for a label that was never saved carries no command', p.action === 'run' && p.hand === null, p.hand);
+    out.length = 0; runs.length = 0; p = await cH.happened(['Group 1 "Build" stopped: the build folder is in the way.'], [here, landing, chat], {}, f2);
+    ok('woken with nobody speaking, a command that changes something is still only saved', runs.length === 0 && /^NOT run:/.test(out[0]) && p.action === 'chat', out[0]);
+    ok('it is told how the hand works: reads at once, the rest through the "run" move after a yes, never "done"', /HANDS\. You have one hand on the Mac itself/.test(chief.SYSTEM) && /\{"action": "run", "hand": "H2", "confident": true\}/.test(chief.SYSTEM) && /Never say it was done/.test(chief.SYSTEM));
+    cH.close(); require('node:fs').rmSync(dir, { recursive: true, force: true });
   }
   require('node:fs').rmSync(HOME, { recursive: true, force: true });
 
